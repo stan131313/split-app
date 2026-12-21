@@ -443,16 +443,14 @@
         <div class="title">邀請成員</div>
       </div>
       <div class="page-body">
-        <p class="hint">
-          把 <b>@fanfan_split_bot</b> 加進你們的 Telegram 群組，
-          每個人在群組裡按一次「加入」，就會成為這個帳本的成員，
-          之後大家都能一起記帳、分帳。
-        </p>
-        <div class="field-label">目前成員</div>
+        <p class="hint">點「加入帳本」成為成員，或直接輸入名字加入別人。</p>
+        <button class="primary" id="joinGroup" type="button" style="margin-top:18px">加入帳本</button>
+
+        <div class="field-label" style="margin-top:34px">目前成員</div>
         <div id="memberList"></div>
 
-        <div class="field-label" style="margin-top:34px">加虛擬成員</div>
-        <p class="hint">朋友還沒加入也沒關係，先用名字記，之後再對應帳號。</p>
+        <div class="field-label" style="margin-top:34px">直接加入別人</div>
+        <p class="hint">輸入朋友的名字，直接把他加入這個帳本。</p>
         <input class="text-input" id="newMemberName" type="text" placeholder="成員名字" autocomplete="off" style="margin-top:10px" />
         <button class="primary" id="addMember" type="button">加入成員</button>
       </div>
@@ -577,7 +575,10 @@
 
       /* ================= Telegram 介接 ================= */
       var tg = (window.Telegram && window.Telegram.WebApp) || null;
-      var inTG = !!(tg && tg.initData);
+      // 不要用 initData 判斷是否在 Telegram 內：用鍵盤按鈕開啟時
+      // initData 可能為空，但 sendData 仍然可用。只要有 WebApp 且
+      // sendData 是函式就直接送；真的沒有 Telegram 物件才走預覽彈窗。
+      var inTG = !!(tg && typeof tg.sendData === "function");
       if (tg) {
         try { tg.ready(); tg.expand(); } catch (e) {}
         try { if (tg.setHeaderColor) tg.setHeaderColor("#20b24b"); } catch (e) {}
@@ -1033,6 +1034,18 @@
             (S.me && String(m.id) === String(S.me.id) ? "（我）" : "") + "</span></div>";
         }).join("");
       }
+      document.getElementById("joinGroup").addEventListener("click", function () {
+        // 本機先把自己加進成員列表（TG 內 sendData 後 bot 會回新快照）
+        if (S.me && !S.members.some(function (m) { return String(m.id) === String(S.me.id); })) {
+          S.members.push({ id: S.me.id, name: S.me.name });
+          renderMembers();
+        }
+        sendAction({ type: "join_group", groupId: S.group.id });
+        if (!inTG) toast("已加入帳本（預覽模式）");
+      });
+      document.getElementById("newMemberName").addEventListener("keydown", function (e) {
+        if (e.key === "Enter") document.getElementById("addMember").click();
+      });
       document.getElementById("addMember").addEventListener("click", function () {
         var input = document.getElementById("newMemberName");
         var name = input.value.trim();
