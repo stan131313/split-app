@@ -1,0 +1,1049 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>分帳小幫手</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+      :root {
+        --green: #20b24b;
+        --green-dark: #14913a;
+        --green-soft: #e2f6e8;
+        --red: #ef4b41;
+        --bg: #ffffff;
+        --surface: #ffffff;
+        --text: #191c1a;
+        --muted: #8a8f98;
+        --datebar: #f4f5f7;
+        --line: #eef0f2;
+        --transfer-bg: #e7f8ec;
+        --cover-a: #a8dfba;
+        --cover-b: #eaf8ee;
+        --bubble: #ffffff;
+        --shadow: 0 6px 20px rgba(20, 145, 58, .35);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --green-soft: #17301f;
+          --bg: #101312;
+          --surface: #1a1e1c;
+          --text: #f2f4f3;
+          --muted: #9aa39d;
+          --datebar: #1f2422;
+          --line: #262b28;
+          --transfer-bg: #14301e;
+          --cover-a: #14532d;
+          --cover-b: #1c3a28;
+          --bubble: #232825;
+        }
+      }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC",
+          "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+      button { font: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+      input { font: inherit; color: inherit; }
+      .wrap { max-width: 560px; margin: 0 auto; position: relative; }
+
+      /* ---------- 頂欄 ---------- */
+      .topbar {
+        background: var(--green);
+        color: #fff;
+        display: flex; align-items: center; gap: 8px;
+        padding: 10px 14px;
+        position: sticky; top: 0; z-index: 20;
+      }
+      .logo { width: 38px; height: 38px; flex: none; display: grid; place-items: center; }
+      .group-title {
+        flex: 1; text-align: center; color: #fff;
+        font-size: 19px; font-weight: 700; letter-spacing: .04em;
+        min-height: 40px; display: flex; align-items: center; justify-content: center; gap: 5px;
+      }
+      .group-title .chev { font-size: 12px; opacity: .85; }
+      .avatar {
+        width: 38px; height: 38px; border-radius: 50%; flex: none;
+        display: grid; place-items: center;
+        background: #fff; color: var(--green-dark);
+        font-weight: 800; font-size: 16px;
+        border: 2px solid rgba(255,255,255,.7);
+      }
+      .avatar.sm { width: 34px; height: 34px; font-size: 14px; border: none; color: #fff; }
+
+      /* ---------- 封面 ---------- */
+      .cover {
+        position: relative; height: 168px; overflow: hidden;
+        background:
+          radial-gradient(ellipse 90% 70% at 15% 110%, rgba(32,178,75,.45), transparent 60%),
+          radial-gradient(ellipse 80% 65% at 85% 115%, rgba(32,178,75,.35), transparent 60%),
+          linear-gradient(180deg, var(--cover-a), var(--cover-b));
+      }
+      .cover .scene { position: absolute; inset: auto 0 6px 0; display: flex; justify-content: space-around; font-size: 42px; line-height: 1; pointer-events: none; }
+      .cover .scene span:nth-child(2) { font-size: 54px; transform: translateY(-8px); }
+      .bubble-row { position: relative; z-index: 2; display: flex; align-items: flex-start; gap: 10px; padding: 18px 16px 0; }
+      .bubble {
+        background: var(--bubble); color: var(--text);
+        border-radius: 16px; border-top-left-radius: 4px;
+        padding: 12px 16px; font-size: 16px; font-weight: 600;
+        box-shadow: 0 2px 10px rgba(0,0,0,.08);
+        max-width: 82%;
+      }
+      .bubble .pos { color: var(--green-dark); }
+      .bubble .neg { color: var(--red); }
+
+      /* ---------- 功能按鈕列 ---------- */
+      .actions { display: flex; padding: 16px 10px 6px; gap: 2px; }
+      .action { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 4px 0 8px; min-height: 44px; }
+      .action .icon {
+        width: 56px; height: 56px; border-radius: 17px;
+        background: var(--green-soft);
+        display: grid; place-items: center;
+      }
+      .action .icon svg { width: 28px; height: 28px; stroke: var(--green); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .action .label { font-size: 13px; color: var(--text); }
+      .action:active .icon { background: var(--green); }
+      .action:active .icon svg { stroke: #fff; }
+
+      /* ---------- 搜尋列 ---------- */
+      .searchbar { display: none; padding: 8px 16px 12px; }
+      .searchbar.open { display: block; }
+      .searchbar input {
+        width: 100%; padding: 12px 16px; font-size: 16px;
+        border: 1.5px solid var(--line); border-radius: 999px;
+        background: var(--datebar); outline: none;
+      }
+      .searchbar input:focus { border-color: var(--green); background: var(--surface); }
+      .search-count { font-size: 13px; color: var(--muted); padding: 2px 6px 0; }
+
+      /* ---------- 支出列表 ---------- */
+      .list { padding-bottom: 110px; }
+      .datebar {
+        background: var(--datebar); color: var(--muted);
+        font-size: 14px; padding: 9px 18px; margin-top: 10px;
+      }
+      .expense {
+        display: flex; align-items: center; gap: 14px;
+        padding: 13px 18px; border-bottom: 1px solid var(--line);
+      }
+      .expense .cat { font-size: 27px; width: 38px; text-align: center; flex: none; }
+      .expense .main { flex: 1; min-width: 0; }
+      .expense .desc { font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .expense .sub { font-size: 13.5px; color: var(--muted); margin-top: 2px; }
+      .expense .share { font-size: 19px; font-weight: 700; color: var(--red); flex: none; }
+      .expense .share.zero { color: var(--muted); font-weight: 500; }
+      .transfer {
+        display: flex; align-items: center; gap: 12px;
+        background: var(--transfer-bg);
+        padding: 12px 18px; font-size: 15.5px;
+      }
+      .transfer b { font-weight: 700; }
+      .empty { text-align: center; color: var(--muted); padding: 56px 24px; font-size: 15px; line-height: 1.7; }
+      .empty .big { font-size: 44px; display: block; margin-bottom: 8px; }
+
+      /* ---------- 新增按鈕 ---------- */
+      .fab {
+        position: fixed; z-index: 30;
+        right: max(18px, calc(50% - 280px + 18px));
+        bottom: calc(22px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        width: 64px; height: 64px; border-radius: 50%;
+        background: var(--green); color: #fff;
+        font-size: 36px; font-weight: 300; line-height: 1;
+        display: grid; place-items: center;
+        box-shadow: var(--shadow);
+      }
+      .fab:active { background: var(--green-dark); }
+
+      /* ---------- 子頁面 ---------- */
+      .page {
+        position: fixed; inset: 0; z-index: 40;
+        background: var(--bg); display: none;
+        overflow-y: auto; overscroll-behavior: contain;
+      }
+      .page.open { display: block; animation: slideup .22s ease; }
+      @keyframes slideup { from { transform: translateY(26px); opacity: .4; } to { transform: none; opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { .page.open { animation: none; } }
+      .page-head {
+        position: sticky; top: 0; z-index: 5;
+        background: var(--green); color: #fff;
+        display: flex; align-items: center; gap: 4px; padding: 8px 10px;
+      }
+      .page-head .back { width: 42px; height: 42px; font-size: 26px; color: #fff; display: grid; place-items: center; }
+      .page-head .title { font-size: 18px; font-weight: 700; flex: 1; }
+      .page-body { max-width: 560px; margin: 0 auto; padding: 18px 18px calc(40px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px))); }
+      .field-label { font-size: 14px; font-weight: 700; color: var(--muted); margin: 22px 0 10px; }
+      .field-label:first-child { margin-top: 2px; }
+      .text-input {
+        width: 100%; padding: 13px 16px; font-size: 17px;
+        border: 1.5px solid var(--line); border-radius: 14px;
+        background: var(--surface); outline: none;
+      }
+      .text-input:focus { border-color: var(--green); }
+      .amount-row { display: flex; align-items: baseline; justify-content: center; gap: 8px; padding: 14px 0 4px; }
+      .amount-row .sym { font-size: 30px; font-weight: 800; color: var(--green-dark); }
+      .amount-row input {
+        width: 220px; max-width: 70vw; text-align: center;
+        font-size: 46px; font-weight: 800; border: none; outline: none;
+        background: transparent; padding: 0;
+      }
+      .amount-row input::placeholder { color: var(--muted); opacity: .5; }
+      .per-person { text-align: center; color: var(--muted); font-size: 14px; min-height: 20px; }
+      .chips { display: flex; flex-wrap: wrap; gap: 9px; }
+      .chip {
+        padding: 10px 16px; border-radius: 999px; font-size: 15.5px;
+        background: var(--datebar); border: 1.5px solid transparent;
+        min-height: 42px;
+      }
+      .chip.on { background: var(--green); color: #fff; font-weight: 700; }
+      .member-row {
+        display: flex; align-items: center; gap: 12px; width: 100%;
+        padding: 11px 6px; border-bottom: 1px solid var(--line);
+        font-size: 16.5px; text-align: left; min-height: 52px;
+      }
+      .member-row .name { flex: 1; }
+      .member-row .amt { color: var(--muted); font-size: 14px; }
+      .check {
+        width: 27px; height: 27px; border-radius: 50%; flex: none;
+        border: 2px solid var(--line); display: grid; place-items: center;
+        color: #fff; font-size: 15px; font-weight: 800;
+      }
+      .check.on { background: var(--green); border-color: var(--green); }
+      .primary {
+        width: 100%; margin-top: 30px; padding: 16px;
+        background: var(--green); color: #fff;
+        font-size: 18px; font-weight: 800; border-radius: 16px;
+        box-shadow: var(--shadow);
+      }
+      .primary:active { background: var(--green-dark); }
+      .hint { color: var(--muted); font-size: 14px; line-height: 1.75; }
+      .hint b { color: var(--text); }
+
+      /* 結算 / 統計 */
+      .balance-row { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); font-size: 16.5px; }
+      .balance-row .name { flex: 1; font-weight: 600; }
+      .balance-row .tag { font-size: 12.5px; color: var(--muted); display: block; font-weight: 400; }
+      .balance-row .amt { font-size: 18px; font-weight: 800; }
+      .amt.pos { color: var(--green-dark); }
+      .amt.neg { color: var(--red); }
+      .settle-row {
+        display: flex; align-items: center; gap: 10px;
+        background: var(--transfer-bg); border-radius: 14px;
+        padding: 13px 14px; margin-top: 10px; font-size: 15.5px; flex-wrap: wrap;
+      }
+      .settle-row .who { flex: 1; min-width: 150px; }
+      .settle-row .pay-btn {
+        background: var(--green); color: #fff; font-weight: 700;
+        padding: 9px 16px; border-radius: 999px; min-height: 40px; font-size: 14.5px;
+      }
+      .stat-total { text-align: center; padding: 8px 0 4px; }
+      .stat-total .num { font-size: 36px; font-weight: 800; }
+      .stat-total .cap { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+      .stat-row { margin-top: 18px; }
+      .stat-row .top { display: flex; justify-content: space-between; font-size: 15.5px; margin-bottom: 7px; }
+      .stat-row .top .pct { color: var(--muted); font-size: 13.5px; }
+      .bar { height: 13px; border-radius: 999px; background: var(--datebar); overflow: hidden; }
+      .bar i { display: block; height: 100%; border-radius: 999px; background: var(--green); }
+      .group-row {
+        display: flex; align-items: center; gap: 13px; width: 100%;
+        padding: 14px 6px; border-bottom: 1px solid var(--line);
+        font-size: 17px; text-align: left; min-height: 56px;
+      }
+      .group-row .gicon { font-size: 26px; }
+      .group-row .gmain { flex: 1; }
+      .group-row .gsub { font-size: 13px; color: var(--muted); margin-top: 1px; }
+      .group-row .cur { color: var(--green-dark); font-weight: 800; font-size: 14px; }
+
+      /* toast + JSON 預覽 */
+      .toast {
+        position: fixed; left: 50%; bottom: calc(100px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        transform: translateX(-50%) translateY(16px);
+        background: rgba(20,24,21,.92); color: #fff;
+        padding: 12px 20px; border-radius: 999px; font-size: 15px;
+        opacity: 0; pointer-events: none; transition: .25s; z-index: 80;
+        max-width: 88vw; text-align: center;
+      }
+      .toast.show { opacity: 1; transform: translateX(-50%); }
+      .modal-mask {
+        position: fixed; inset: 0; z-index: 70; display: none;
+        background: rgba(0,0,0,.45); align-items: center; justify-content: center; padding: 22px;
+      }
+      .modal-mask.open { display: flex; }
+      .modal {
+        background: var(--surface); color: var(--text);
+        border-radius: 18px; padding: 20px; width: 100%; max-width: 440px;
+      }
+      .modal h3 { margin: 0 0 6px; font-size: 17px; }
+      .modal p { margin: 0 0 12px; color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+      .modal pre {
+        background: var(--datebar); border-radius: 12px; padding: 14px;
+        font-size: 13px; overflow-x: auto; margin: 0 0 16px; white-space: pre-wrap; word-break: break-all;
+      }
+      .modal .btns { display: flex; gap: 10px; }
+      .modal .btns button { flex: 1; padding: 13px; border-radius: 12px; font-weight: 700; font-size: 15.5px; min-height: 46px; }
+      .modal .copy { background: var(--green); color: #fff; }
+      .modal .close { background: var(--datebar); }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <!-- 頂欄 -->
+      <header class="topbar">
+        <div class="logo" aria-hidden="true">
+          <svg width="34" height="34" viewBox="0 0 48 48">
+            <path d="M24 4a20 20 0 1 0 20 20H24Z" fill="none" stroke="#fff" stroke-width="3.4" stroke-linejoin="round"/>
+            <path d="M30 6a20 20 0 0 1 12 12H30Z" fill="#fff"/>
+          </svg>
+        </div>
+        <button class="group-title" id="groupTitle" type="button">
+          <span id="groupName">分帳</span><span class="chev">▾</span>
+        </button>
+        <div class="avatar" id="myAvatar">我</div>
+      </header>
+
+      <!-- 封面 -->
+      <section class="cover">
+        <div class="bubble-row">
+          <div class="avatar sm" id="bubbleAvatar" style="background:#3b82f6">我</div>
+          <div class="bubble" id="bubbleText">分帳小幫手，讓分帳更有效率！</div>
+        </div>
+        <div class="scene" aria-hidden="true"><span>🌲</span><span>🏡</span><span>🌳</span><span>🪷</span></div>
+      </section>
+
+      <!-- 功能按鈕 -->
+      <nav class="actions">
+        <button class="action" type="button" data-open="pageInvite">
+          <span class="icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M3.5 19.5c.7-3 2.8-4.5 5.5-4.5s4.8 1.5 5.5 4.5"/><path d="M18.5 5.5v6M15.5 8.5h6"/></svg></span>
+          <span class="label">邀請成員</span>
+        </button>
+        <button class="action" type="button" data-open="pageSettle">
+          <span class="icon"><svg viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="m8.8 12.4 2.2 2.2 4.2-4.6"/></svg></span>
+          <span class="label">結算</span>
+        </button>
+        <button class="action" type="button" id="searchBtn">
+          <span class="icon"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></span>
+          <span class="label">搜尋</span>
+        </button>
+        <button class="action" type="button" data-open="pageStats">
+          <span class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5V12h8.5"/></svg></span>
+          <span class="label">統計</span>
+        </button>
+        <button class="action" type="button" id="exportBtn">
+          <span class="icon"><svg viewBox="0 0 24 24"><path d="M12 4v10.5M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 19.5h15"/></svg></span>
+          <span class="label">匯出</span>
+        </button>
+      </nav>
+
+      <div class="searchbar" id="searchbar">
+        <input id="searchInput" type="search" placeholder="搜尋說明、付款人、分類…" autocomplete="off" />
+        <div class="search-count" id="searchCount"></div>
+      </div>
+
+      <!-- 支出列表 -->
+      <main class="list" id="list"></main>
+    </div>
+
+    <button class="fab" id="fab" type="button" aria-label="新增支出">+</button>
+
+    <!-- 新增支出 -->
+    <section class="page" id="pageAdd">
+      <div class="page-head">
+        <button class="back" type="button" data-close aria-label="返回">‹</button>
+        <div class="title">新增支出</div>
+      </div>
+      <div class="page-body">
+        <div class="amount-row">
+          <span class="sym" id="amountSym">₩</span>
+          <input id="amountInput" type="text" inputmode="decimal" placeholder="0" autocomplete="off" />
+        </div>
+        <div class="per-person" id="perPerson"></div>
+
+        <div class="field-label">說明</div>
+        <input class="text-input" id="descInput" type="text" placeholder="例如：晚餐、計程車、住宿" autocomplete="off" />
+
+        <div class="field-label">分類</div>
+        <div class="chips" id="categoryChips"></div>
+
+        <div class="field-label">誰先付</div>
+        <div class="chips" id="payerChips"></div>
+
+        <div class="field-label">分給誰（點選勾選）</div>
+        <div id="splitList"></div>
+
+        <button class="primary" id="saveExpense" type="button">儲存支出</button>
+      </div>
+    </section>
+
+    <!-- 結算 -->
+    <section class="page" id="pageSettle">
+      <div class="page-head">
+        <button class="back" type="button" data-close aria-label="返回">‹</button>
+        <div class="title">結算</div>
+      </div>
+      <div class="page-body">
+        <div class="field-label">每人結餘</div>
+        <div id="balanceList"></div>
+        <div class="field-label">還款建議（最少轉帳次數）</div>
+        <div id="settleList"></div>
+      </div>
+    </section>
+
+    <!-- 統計 -->
+    <section class="page" id="pageStats">
+      <div class="page-head">
+        <button class="back" type="button" data-close aria-label="返回">‹</button>
+        <div class="title">統計</div>
+      </div>
+      <div class="page-body">
+        <div class="stat-total">
+          <div class="num" id="statTotal">—</div>
+          <div class="cap" id="statCap">總支出</div>
+        </div>
+        <div id="statBars"></div>
+      </div>
+    </section>
+
+    <!-- 帳本切換 / 建立 -->
+    <section class="page" id="pageGroups">
+      <div class="page-head">
+        <button class="back" type="button" data-close aria-label="返回">‹</button>
+        <div class="title">我的帳本</div>
+      </div>
+      <div class="page-body">
+        <div id="groupList"></div>
+
+        <div class="field-label" style="margin-top:34px">建立新帳本</div>
+        <input class="text-input" id="newGroupName" type="text" placeholder="帳本名稱，例如：東京旅行" autocomplete="off" />
+        <div class="field-label">目的</div>
+        <div class="chips" id="purposeChips"></div>
+        <div class="field-label">結算貨幣</div>
+        <div class="chips" id="currencyChips"></div>
+        <button class="primary" id="createGroup" type="button">建立帳本</button>
+      </div>
+    </section>
+
+    <!-- 邀請成員 -->
+    <section class="page" id="pageInvite">
+      <div class="page-head">
+        <button class="back" type="button" data-close aria-label="返回">‹</button>
+        <div class="title">邀請成員</div>
+      </div>
+      <div class="page-body">
+        <p class="hint">
+          把 <b>@fanfan_split_bot</b> 加進你們的 Telegram 群組，
+          每個人在群組裡按一次「加入」，就會成為這個帳本的成員，
+          之後大家都能一起記帳、分帳。
+        </p>
+        <div class="field-label">目前成員</div>
+        <div id="memberList"></div>
+
+        <div class="field-label" style="margin-top:34px">加虛擬成員</div>
+        <p class="hint">朋友還沒加入也沒關係，先用名字記，之後再對應帳號。</p>
+        <input class="text-input" id="newMemberName" type="text" placeholder="成員名字" autocomplete="off" style="margin-top:10px" />
+        <button class="primary" id="addMember" type="button">加入成員</button>
+      </div>
+    </section>
+
+    <!-- 預覽用 JSON 彈窗（不在 TG 內時） -->
+    <div class="modal-mask" id="modalMask">
+      <div class="modal" role="dialog" aria-modal="true">
+        <h3>將送給 bot 的資料</h3>
+        <p>目前不在 Telegram 內，預覽模式顯示將透過 sendData 送出的 JSON。</p>
+        <pre id="modalJson"></pre>
+        <div class="btns">
+          <button class="copy" id="modalCopy" type="button">複製 JSON</button>
+          <button class="close" id="modalClose" type="button">關閉</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+      "use strict";
+
+      /* ================= 資料 ================= */
+      var DEMO = {
+        group: { id: "demo-korea", name: "韓國", currency: "KRW", purpose: "旅行" },
+        me: { id: 1, name: "XIANG YUAN FAN" },
+        members: [
+          { id: 1, name: "XIANG YUAN FAN" },
+          { id: 2, name: "嘉琳" }
+        ],
+        expenses: [
+          { id: "e1", date: "2026-10-25", desc: "茶", payer: "嘉琳", amount: 5200, myShare: 2600, category: "餐飲" },
+          { id: "e2", date: "2026-10-24", desc: "漢堡", payer: "XIANG YUAN FAN", amount: 5900, myShare: 2950, category: "餐飲" },
+          { id: "e3", date: "2026-10-24", desc: "晚餐", payer: "XIANG YUAN FAN", amount: 32000, myShare: 19000, category: "餐飲" },
+          { id: "e4", date: "2026-10-23", desc: "地鐵", payer: "嘉琳", amount: 3000, myShare: 1500, category: "交通" },
+          { id: "e5", date: "2026-10-23", desc: "住宿", payer: "XIANG YUAN FAN", amount: 80000, myShare: 40000, category: "住宿" }
+        ],
+        transfers: [
+          { date: "2026-10-25", from: "XIANG YUAN FAN", to: "嘉琳", amount: 35850.55 }
+        ],
+        balances: [
+          { name: "XIANG YUAN FAN", amount: 15999.45 },
+          { name: "嘉琳", amount: -15999.45 }
+        ],
+        settle: [
+          { from: "嘉琳", to: "XIANG YUAN FAN", amount: 15999.45 }
+        ],
+        groups: [
+          { id: "demo-korea", name: "韓國", currency: "KRW", purpose: "旅行" },
+          { id: "demo-home", name: "家裡開銷", currency: "TWD", purpose: "家庭" }
+        ]
+      };
+
+      function loadSnapshot() {
+        try {
+          var d = new URLSearchParams(location.search).get("d");
+          if (!d) return null;
+          var b64 = d.replace(/-/g, "+").replace(/_/g, "/");
+          while (b64.length % 4) b64 += "=";
+          var bin = atob(b64);
+          var bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          var json = new TextDecoder("utf-8").decode(bytes);
+          var data = JSON.parse(json);
+          if (!data || !data.group) return null;
+          return data;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      var S = loadSnapshot() || DEMO;
+      S.members = S.members || [];
+      S.expenses = S.expenses || [];
+      S.transfers = S.transfers || [];
+      S.balances = S.balances || [];
+      S.settle = S.settle || [];
+      S.groups = S.groups || [S.group];
+      if (!S.me && S.members.length) S.me = S.members[0];
+
+      /* ================= 工具 ================= */
+      var SYMBOLS = { TWD: "NT$", JPY: "¥", KRW: "₩", USD: "$", EUR: "€", THB: "฿", CNY: "¥", HKD: "HK$" };
+      function sym(cur) { return SYMBOLS[cur] || (cur ? cur + " " : ""); }
+      function fmt(n) {
+        var v = Math.round((Number(n) || 0) * 100) / 100;
+        var neg = v < 0; v = Math.abs(v);
+        var s = v.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+        return (neg ? "-" : "") + s;
+      }
+      function money(n, cur) { return sym(cur || S.group.currency) + fmt(n); }
+      function esc(s) {
+        return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+      }
+      function memberName(v) {
+        for (var i = 0; i < S.members.length; i++) {
+          if (String(S.members[i].id) === String(v)) return S.members[i].name;
+        }
+        return v;
+      }
+      var CAT_ICONS = {
+        "餐飲": "🍴", "交通": "🚗", "住宿": "🏨", "購物": "🛍️", "娛樂": "🎮", "其他": "🧾",
+        food: "🍴", transport: "🚗", hotel: "🏨", shopping: "🛍️", entertainment: "🎮", other: "🧾"
+      };
+      var CAT_LABELS = { food: "餐飲", transport: "交通", hotel: "住宿", shopping: "購物", entertainment: "娛樂", other: "其他" };
+      function catIcon(c) { return CAT_ICONS[c] || "🧾"; }
+      function catLabel(c) { return CAT_LABELS[c] || c || "其他"; }
+      var AVATAR_COLORS = ["#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6", "#f97316", "#06b6d4", "#84cc16"];
+      function avatarColor(name) {
+        var h = 0, s = String(name || "");
+        for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+        return AVATAR_COLORS[h % AVATAR_COLORS.length];
+      }
+      function initial(name) {
+        var s = String(name || "?").trim();
+        return s ? s.charAt(0).toUpperCase() : "?";
+      }
+      function avatarHtml(name, sm) {
+        return '<div class="avatar' + (sm ? " sm" : "") + '" style="background:' +
+          avatarColor(name) + ';color:#fff;border:none">' + esc(initial(name)) + "</div>";
+      }
+      function dateKey(d) {
+        var s = String(d || "");
+        var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) return m[1] + "-" + m[2] + "-" + m[3];
+        var t = new Date(d);
+        if (!isNaN(t)) return t.toISOString().slice(0, 10);
+        return s;
+      }
+      function dateLabel(key) {
+        var m = key.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return key;
+        return m[1] + "年" + Number(m[2]) + "月" + Number(m[3]) + "日";
+      }
+
+      var toastTimer = null;
+      function toast(msg) {
+        var el = document.getElementById("toast");
+        el.textContent = msg;
+        el.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { el.classList.remove("show"); }, 2400);
+      }
+
+      /* ================= Telegram 介接 ================= */
+      var tg = (window.Telegram && window.Telegram.WebApp) || null;
+      var inTG = !!(tg && tg.initData);
+      if (tg) {
+        try { tg.ready(); tg.expand(); } catch (e) {}
+        try { if (tg.setHeaderColor) tg.setHeaderColor("#20b24b"); } catch (e) {}
+      }
+      function sendAction(action) {
+        var payload = JSON.stringify(action);
+        if (inTG) {
+          try { tg.sendData(payload); return; } catch (e) { /* 落到預覽彈窗 */ }
+        }
+        document.getElementById("modalJson").textContent = JSON.stringify(action, null, 2);
+        document.getElementById("modalMask").classList.add("open");
+      }
+      document.getElementById("modalClose").addEventListener("click", function () {
+        document.getElementById("modalMask").classList.remove("open");
+      });
+      document.getElementById("modalMask").addEventListener("click", function (e) {
+        if (e.target === this) this.classList.remove("open");
+      });
+      document.getElementById("modalCopy").addEventListener("click", function () {
+        var text = document.getElementById("modalJson").textContent;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { toast("已複製 JSON"); });
+        } else { toast("此環境不支援複製"); }
+      });
+
+      /* ================= 首頁渲染 ================= */
+      var searchQuery = "";
+
+      function renderHeader() {
+        document.getElementById("groupName").textContent = S.group.name || "分帳";
+        var myName = S.me ? S.me.name : "我";
+        var av = document.getElementById("myAvatar");
+        av.textContent = initial(myName);
+        av.style.background = avatarColor(myName);
+        av.style.color = "#fff";
+        var ba = document.getElementById("bubbleAvatar");
+        ba.textContent = initial(myName);
+        ba.style.background = avatarColor(myName);
+
+        var bubble = document.getElementById("bubbleText");
+        var mine = null;
+        S.balances.forEach(function (b) { if (b.name === myName) mine = b.amount; });
+        if (mine == null || Math.abs(mine) < 0.005) {
+          bubble.textContent = S.expenses.length
+            ? "目前帳目結清，沒有人欠誰 🎉"
+            : "分帳小幫手，讓分帳更有效率！按 + 記第一筆";
+        } else if (mine > 0) {
+          bubble.innerHTML = "你目前應收 <span class=\"pos\">" + esc(money(mine)) + "</span>，點「結算」看誰要付你";
+        } else {
+          bubble.innerHTML = "你目前應付 <span class=\"neg\">" + esc(money(-mine)) + "</span>，點「結算」看要付給誰";
+        }
+      }
+
+      function renderList() {
+        var q = searchQuery.trim().toLowerCase();
+        function matchExpense(e) {
+          if (!q) return true;
+          return [e.desc, memberName(e.payer), catLabel(e.category)].join(" ").toLowerCase().indexOf(q) >= 0;
+        }
+        function matchTransfer(t) {
+          if (!q) return true;
+          return [memberName(t.from), memberName(t.to)].join(" ").toLowerCase().indexOf(q) >= 0;
+        }
+        var expenses = S.expenses.filter(matchExpense);
+        var transfers = S.transfers.filter(matchTransfer);
+
+        var byDate = {};
+        transfers.forEach(function (t) {
+          var k = dateKey(t.date);
+          (byDate[k] = byDate[k] || { transfers: [], expenses: [] }).transfers.push(t);
+        });
+        expenses.forEach(function (e) {
+          var k = dateKey(e.date);
+          (byDate[k] = byDate[k] || { transfers: [], expenses: [] }).expenses.push(e);
+        });
+        var keys = Object.keys(byDate).sort().reverse();
+
+        var list = document.getElementById("list");
+        if (!keys.length) {
+          list.innerHTML = '<div class="empty"><span class="big">' + (q ? "🔍" : "🧾") + "</span>" +
+            (q ? "找不到符合「" + esc(searchQuery) + "」的紀錄" : "還沒有任何支出<br>按右下角 + 記第一筆") + "</div>";
+        } else {
+          var html = "";
+          keys.forEach(function (k) {
+            html += '<div class="datebar">' + esc(dateLabel(k)) + "</div>";
+            byDate[k].transfers.forEach(function (t) {
+              var from = memberName(t.from), to = memberName(t.to);
+              html += '<div class="transfer">' + avatarHtml(from, true) +
+                "<div><b>" + esc(from) + "</b> 已經付給 <b>" + esc(to) + "</b> " +
+                esc(money(t.amount)) + "</div></div>";
+            });
+            byDate[k].expenses.forEach(function (e) {
+              var share = Number(e.myShare) || 0;
+              html += '<div class="expense">' +
+                '<div class="cat">' + catIcon(e.category) + "</div>" +
+                '<div class="main"><div class="desc">' + esc(e.desc || catLabel(e.category)) + "</div>" +
+                '<div class="sub">' + esc(memberName(e.payer)) + " 先付 " + esc(money(e.amount)) + "</div></div>" +
+                '<div class="share' + (share ? "" : " zero") + '">' +
+                (share ? esc(money(share)) : "—") + "</div></div>";
+            });
+          });
+          list.innerHTML = html;
+        }
+
+        var count = document.getElementById("searchCount");
+        count.textContent = q ? ("找到 " + expenses.length + " 筆支出、" + transfers.length + " 筆轉帳") : "";
+      }
+
+      /* ================= 子頁面開關 ================= */
+      function openPage(id) {
+        document.querySelectorAll(".page.open").forEach(function (p) { p.classList.remove("open"); });
+        var page = document.getElementById(id);
+        page.classList.add("open");
+        page.scrollTop = 0;
+        document.getElementById("fab").style.display = "none";
+      }
+      function closePages() {
+        document.querySelectorAll(".page.open").forEach(function (p) { p.classList.remove("open"); });
+        document.getElementById("fab").style.display = "";
+      }
+      document.querySelectorAll("[data-open]").forEach(function (btn) {
+        btn.addEventListener("click", function () { openPage(btn.getAttribute("data-open")); });
+      });
+      document.querySelectorAll("[data-close]").forEach(function (btn) {
+        btn.addEventListener("click", closePages);
+      });
+
+      /* ================= 搜尋 ================= */
+      var searchbar = document.getElementById("searchbar");
+      var searchInput = document.getElementById("searchInput");
+      document.getElementById("searchBtn").addEventListener("click", function () {
+        var opening = !searchbar.classList.contains("open");
+        searchbar.classList.toggle("open", opening);
+        if (opening) { searchInput.focus(); }
+        else { searchQuery = ""; searchInput.value = ""; renderList(); }
+      });
+      searchInput.addEventListener("input", function () {
+        searchQuery = searchInput.value;
+        renderList();
+      });
+
+      /* ================= 匯出 CSV ================= */
+      document.getElementById("exportBtn").addEventListener("click", function () {
+        if (!S.expenses.length) { toast("還沒有支出可以匯出"); return; }
+        function cell(v) {
+          var s = String(v == null ? "" : v);
+          return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+        }
+        var rows = [["日期", "說明", "分類", "付款人", "金額", "幣別", "我的分攤"]];
+        S.expenses.slice().sort(function (a, b) { return dateKey(a.date) < dateKey(b.date) ? -1 : 1; })
+          .forEach(function (e) {
+            rows.push([dateKey(e.date), e.desc || "", catLabel(e.category), memberName(e.payer),
+              e.amount, S.group.currency, e.myShare == null ? "" : e.myShare]);
+          });
+        S.transfers.forEach(function (t) {
+          rows.push([dateKey(t.date), memberName(t.from) + " 付給 " + memberName(t.to), "轉帳",
+            memberName(t.from), t.amount, S.group.currency, ""]);
+        });
+        var csv = "﻿" + rows.map(function (r) { return r.map(cell).join(","); }).join("\r\n");
+        var blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = (S.group.name || "分帳") + "-支出.csv";
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+        toast("已匯出 CSV");
+      });
+
+      /* ================= 新增支出 ================= */
+      var CATEGORIES = ["餐飲", "交通", "住宿", "購物", "娛樂", "其他"];
+      var draft = { category: "餐飲", payerId: null, splitIds: [] };
+
+      function resetDraft() {
+        draft.category = "餐飲";
+        draft.payerId = S.me ? S.me.id : (S.members[0] && S.members[0].id);
+        draft.splitIds = S.members.map(function (m) { return m.id; });
+        document.getElementById("amountInput").value = "";
+        document.getElementById("descInput").value = "";
+        document.getElementById("amountSym").textContent = sym(S.group.currency);
+        renderAddForm();
+      }
+
+      function renderAddForm() {
+        var catBox = document.getElementById("categoryChips");
+        catBox.innerHTML = CATEGORIES.map(function (c) {
+          return '<button type="button" class="chip' + (draft.category === c ? " on" : "") +
+            '" data-cat="' + c + '">' + catIcon(c) + " " + c + "</button>";
+        }).join("");
+        catBox.querySelectorAll("[data-cat]").forEach(function (btn) {
+          btn.addEventListener("click", function () { draft.category = btn.getAttribute("data-cat"); renderAddForm(); });
+        });
+
+        var payerBox = document.getElementById("payerChips");
+        payerBox.innerHTML = S.members.map(function (m) {
+          return '<button type="button" class="chip' + (String(draft.payerId) === String(m.id) ? " on" : "") +
+            '" data-payer="' + esc(m.id) + '">' + esc(m.name) + (S.me && String(m.id) === String(S.me.id) ? "（我）" : "") + "</button>";
+        }).join("");
+        payerBox.querySelectorAll("[data-payer]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var id = btn.getAttribute("data-payer");
+            var m = S.members.filter(function (x) { return String(x.id) === id; })[0];
+            draft.payerId = m ? m.id : id;
+            renderAddForm();
+          });
+        });
+
+        var amount = parseFloat(document.getElementById("amountInput").value) || 0;
+        var per = draft.splitIds.length && amount ? amount / draft.splitIds.length : 0;
+        var splitBox = document.getElementById("splitList");
+        splitBox.innerHTML = S.members.map(function (m) {
+          var on = draft.splitIds.some(function (id) { return String(id) === String(m.id); });
+          return '<button type="button" class="member-row" data-split="' + esc(m.id) + '">' +
+            avatarHtml(m.name, true) +
+            '<span class="name">' + esc(m.name) + (S.me && String(m.id) === String(S.me.id) ? "（我）" : "") + "</span>" +
+            (on && per ? '<span class="amt">' + esc(money(per)) + "</span>" : "") +
+            '<span class="check' + (on ? " on" : "") + '">' + (on ? "✓" : "") + "</span></button>";
+        }).join("");
+        splitBox.querySelectorAll("[data-split]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var id = btn.getAttribute("data-split");
+            var m = S.members.filter(function (x) { return String(x.id) === id; })[0];
+            var realId = m ? m.id : id;
+            var idx = draft.splitIds.findIndex(function (x) { return String(x) === String(realId); });
+            if (idx >= 0) draft.splitIds.splice(idx, 1); else draft.splitIds.push(realId);
+            renderAddForm();
+          });
+        });
+
+        document.getElementById("perPerson").textContent =
+          amount && draft.splitIds.length
+            ? draft.splitIds.length + " 人分，每人約 " + money(amount / draft.splitIds.length)
+            : "";
+      }
+      document.getElementById("amountInput").addEventListener("input", renderAddForm);
+
+      document.getElementById("fab").addEventListener("click", function () {
+        resetDraft();
+        openPage("pageAdd");
+        setTimeout(function () { document.getElementById("amountInput").focus(); }, 260);
+      });
+
+      document.getElementById("saveExpense").addEventListener("click", function () {
+        var amount = parseFloat(document.getElementById("amountInput").value);
+        if (!amount || amount <= 0) { toast("請先輸入金額"); document.getElementById("amountInput").focus(); return; }
+        if (!draft.splitIds.length) { toast("至少勾選一位分帳對象"); return; }
+        var desc = document.getElementById("descInput").value.trim() || draft.category;
+        var payer = S.members.filter(function (m) { return String(m.id) === String(draft.payerId); })[0];
+        var action = {
+          type: "add_expense",
+          groupId: S.group.id,
+          desc: desc,
+          amount: amount,
+          currency: S.group.currency,
+          category: draft.category,
+          payer: payer ? payer.id : draft.payerId,
+          splitWith: draft.splitIds.slice()
+        };
+        // 本機先顯示這一筆（TG 內 sendData 後 bot 會回新快照）
+        var meIn = S.me && draft.splitIds.some(function (id) { return String(id) === String(S.me.id); });
+        S.expenses.unshift({
+          id: "local-" + Date.now(),
+          date: new Date().toISOString().slice(0, 10),
+          desc: desc,
+          payer: payer ? payer.name : "",
+          amount: amount,
+          myShare: meIn ? Math.round(amount / draft.splitIds.length * 100) / 100 : 0,
+          category: draft.category
+        });
+        renderList();
+        closePages();
+        sendAction(action);
+        if (!inTG) toast("已加入列表（預覽模式）");
+      });
+
+      /* ================= 結算 ================= */
+      function renderSettle() {
+        var box = document.getElementById("balanceList");
+        if (!S.balances.length) {
+          box.innerHTML = '<div class="empty"><span class="big">🎉</span>目前沒有結餘資料</div>';
+        } else {
+          box.innerHTML = S.balances.map(function (b) {
+            var amt = Number(b.amount) || 0;
+            var cls = amt > 0.005 ? "pos" : (amt < -0.005 ? "neg" : "");
+            var tag = amt > 0.005 ? "應收" : (amt < -0.005 ? "應付" : "已結清");
+            var shown = (amt > 0.005 ? "+" : "") + money(amt);
+            return '<div class="balance-row">' + avatarHtml(b.name, true) +
+              '<span class="name">' + esc(b.name) + '<span class="tag">' + tag + "</span></span>" +
+              '<span class="amt ' + cls + '">' + esc(shown) + "</span></div>";
+          }).join("");
+        }
+
+        var sBox = document.getElementById("settleList");
+        if (!S.settle.length) {
+          sBox.innerHTML = '<div class="empty"><span class="big">🎉</span>全部結清了，不用再轉帳</div>';
+        } else {
+          sBox.innerHTML = S.settle.map(function (s, i) {
+            return '<div class="settle-row"><span class="who"><b>' + esc(memberName(s.from)) +
+              "</b> → <b>" + esc(memberName(s.to)) + "</b><br>" + esc(money(s.amount)) + "</span>" +
+              '<button type="button" class="pay-btn" data-settle="' + i + '">標記已付</button></div>';
+          }).join("");
+          sBox.querySelectorAll("[data-settle]").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+              var s = S.settle[Number(btn.getAttribute("data-settle"))];
+              S.transfers.unshift({
+                date: new Date().toISOString().slice(0, 10),
+                from: memberName(s.from), to: memberName(s.to), amount: s.amount
+              });
+              S.settle = S.settle.filter(function (x) { return x !== s; });
+              renderList(); renderSettle();
+              sendAction({ type: "settle", groupId: S.group.id, from: s.from, to: s.to, amount: s.amount });
+              if (!inTG) toast("已標記為已付（預覽模式）");
+            });
+          });
+        }
+      }
+
+      /* ================= 統計 ================= */
+      function renderStats() {
+        var totals = {}, sum = 0;
+        S.expenses.forEach(function (e) {
+          var c = catLabel(e.category);
+          totals[c] = (totals[c] || 0) + (Number(e.amount) || 0);
+          sum += Number(e.amount) || 0;
+        });
+        document.getElementById("statTotal").textContent = money(sum);
+        document.getElementById("statCap").textContent =
+          S.group.name + " 總支出 · 共 " + S.expenses.length + " 筆";
+        var cats = Object.keys(totals).sort(function (a, b) { return totals[b] - totals[a]; });
+        var box = document.getElementById("statBars");
+        if (!cats.length) {
+          box.innerHTML = '<div class="empty"><span class="big">📊</span>還沒有支出可以統計</div>';
+          return;
+        }
+        var max = totals[cats[0]] || 1;
+        box.innerHTML = cats.map(function (c) {
+          var pct = sum ? Math.round(totals[c] / sum * 100) : 0;
+          return '<div class="stat-row"><div class="top"><span>' + catIcon(c) + " " + esc(c) +
+            '</span><span>' + esc(money(totals[c])) + ' <span class="pct">' + pct + '%</span></span></div>' +
+            '<div class="bar"><i style="width:' + Math.max(3, totals[c] / max * 100) + '%"></i></div></div>';
+        }).join("");
+      }
+
+      /* ================= 帳本切換 / 建立 ================= */
+      var PURPOSES = [
+        ["旅行", "✈️"], ["聚餐", "🍽️"], ["家庭", "🏠"], ["室友", "🏡"],
+        ["情侶", "💑"], ["工作", "💼"], ["其他", "🧾"]
+      ];
+      var CURRENCIES = ["TWD", "JPY", "KRW", "USD", "EUR", "THB"];
+      var newGroup = { purpose: "旅行", currency: "TWD" };
+
+      function purposeIcon(p) {
+        for (var i = 0; i < PURPOSES.length; i++) if (PURPOSES[i][0] === p) return PURPOSES[i][1];
+        return "🧾";
+      }
+      function renderGroups() {
+        var box = document.getElementById("groupList");
+        box.innerHTML = S.groups.map(function (g, i) {
+          var current = String(g.id) === String(S.group.id);
+          return '<button type="button" class="group-row" data-group="' + i + '">' +
+            '<span class="gicon">' + purposeIcon(g.purpose) + "</span>" +
+            '<span class="gmain">' + esc(g.name) +
+            '<span class="gsub" style="display:block">' + esc(g.purpose || "帳本") + " · " + esc(g.currency || "") + "</span></span>" +
+            (current ? '<span class="cur">使用中 ✓</span>' : '<span class="gsub">切換 ›</span>') +
+            "</button>";
+        }).join("");
+        box.querySelectorAll("[data-group]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var g = S.groups[Number(btn.getAttribute("data-group"))];
+            if (String(g.id) === String(S.group.id)) { closePages(); return; }
+            if (g.expenses || g.members) {
+              // 快照內含完整資料的帳本，直接切換顯示
+              var keepGroups = S.groups;
+              S = Object.assign({}, S, g, { group: g, groups: keepGroups });
+              S.expenses = g.expenses || []; S.transfers = g.transfers || [];
+              S.balances = g.balances || []; S.settle = g.settle || [];
+              if (g.members) S.members = g.members;
+              renderAll(); closePages(); toast("已切換到「" + g.name + "」");
+            } else {
+              sendAction({ type: "switch_group", groupId: g.id });
+              if (!inTG) toast("已送出切換帳本（預覽模式）");
+            }
+          });
+        });
+
+        var pBox = document.getElementById("purposeChips");
+        pBox.innerHTML = PURPOSES.map(function (p) {
+          return '<button type="button" class="chip' + (newGroup.purpose === p[0] ? " on" : "") +
+            '" data-purpose="' + p[0] + '">' + p[1] + " " + p[0] + "</button>";
+        }).join("");
+        pBox.querySelectorAll("[data-purpose]").forEach(function (btn) {
+          btn.addEventListener("click", function () { newGroup.purpose = btn.getAttribute("data-purpose"); renderGroups(); });
+        });
+
+        var cBox = document.getElementById("currencyChips");
+        cBox.innerHTML = CURRENCIES.map(function (c) {
+          return '<button type="button" class="chip' + (newGroup.currency === c ? " on" : "") +
+            '" data-currency="' + c + '">' + sym(c) + " " + c + "</button>";
+        }).join("");
+        cBox.querySelectorAll("[data-currency]").forEach(function (btn) {
+          btn.addEventListener("click", function () { newGroup.currency = btn.getAttribute("data-currency"); renderGroups(); });
+        });
+      }
+      document.getElementById("groupTitle").addEventListener("click", function () {
+        renderGroups();
+        openPage("pageGroups");
+      });
+      document.getElementById("createGroup").addEventListener("click", function () {
+        var name = document.getElementById("newGroupName").value.trim();
+        if (!name) { toast("請先輸入帳本名稱"); document.getElementById("newGroupName").focus(); return; }
+        S.groups.push({ id: "local-" + Date.now(), name: name, currency: newGroup.currency, purpose: newGroup.purpose });
+        document.getElementById("newGroupName").value = "";
+        renderGroups();
+        sendAction({ type: "create_group", name: name, currency: newGroup.currency, purpose: newGroup.purpose });
+        if (!inTG) toast("已建立帳本「" + name + "」（預覽模式）");
+      });
+
+      /* ================= 邀請成員 ================= */
+      function renderMembers() {
+        document.getElementById("memberList").innerHTML = S.members.map(function (m) {
+          return '<div class="member-row" style="cursor:default">' + avatarHtml(m.name, true) +
+            '<span class="name">' + esc(m.name) +
+            (S.me && String(m.id) === String(S.me.id) ? "（我）" : "") + "</span></div>";
+        }).join("");
+      }
+      document.getElementById("addMember").addEventListener("click", function () {
+        var input = document.getElementById("newMemberName");
+        var name = input.value.trim();
+        if (!name) { toast("請先輸入成員名字"); input.focus(); return; }
+        if (S.members.some(function (m) { return m.name === name; })) { toast("「" + name + "」已經是成員了"); return; }
+        S.members.push({ id: "local-" + Date.now(), name: name });
+        input.value = "";
+        renderMembers();
+        sendAction({ type: "add_member", groupId: S.group.id, name: name });
+        if (!inTG) toast("已加入成員「" + name + "」（預覽模式）");
+      });
+
+      /* ================= 初始化 ================= */
+      function renderAll() {
+        renderHeader();
+        renderList();
+        renderSettle();
+        renderStats();
+        renderGroups();
+        renderMembers();
+      }
+      // 結算/統計頁每次打開重算，確保含本機新增的紀錄
+      document.querySelector('[data-open="pageSettle"]').addEventListener("click", renderSettle);
+      document.querySelector('[data-open="pageStats"]').addEventListener("click", renderStats);
+      document.querySelector('[data-open="pageInvite"]').addEventListener("click", renderMembers);
+      renderAll();
+    </script>
+  </body>
+</html>
