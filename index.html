@@ -79,7 +79,7 @@
 
       /* ---------- 封面 ---------- */
       .cover {
-        position: relative; height: 168px; overflow: hidden;
+        position: relative; height: 198px; overflow: hidden;
         background: linear-gradient(180deg, var(--cover-a), var(--cover-b));
       }
       .cover .scene { position: absolute; inset: auto 0 6px 0; display: flex; justify-content: space-around; font-size: 42px; line-height: 1; pointer-events: none; }
@@ -290,11 +290,83 @@
       .modal .btns button { flex: 1; padding: 13px; border-radius: 12px; font-weight: 700; font-size: 15.5px; min-height: 46px; }
       .modal .copy { background: var(--green); color: #fff; }
       .modal .close { background: var(--datebar); }
+      .modal .danger { background: var(--red); color: #fff; }
+
+      /* ---------- 我的群組（首頁） ---------- */
+      .home { padding-bottom: 118px; }
+      .home-head { text-align: center; font-size: 19px; font-weight: 700; letter-spacing: .04em; flex: 1; }
+      .group-grid {
+        display: grid; grid-template-columns: 1fr 1fr; gap: 16px 14px;
+        padding: 20px 16px 8px;
+      }
+      @media (max-width: 340px) { .group-grid { grid-template-columns: 1fr; } }
+      .group-card {
+        position: relative; display: block; width: 100%; padding: 0; text-align: left;
+        border-radius: 14px; overflow: hidden; aspect-ratio: 4 / 3.1;
+        box-shadow: 0 2px 10px rgba(0,0,0,.10);
+        -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+        touch-action: manipulation;
+      }
+      .group-card:active { filter: brightness(.96); }
+      .group-card .card-cover { position: absolute; inset: 0; }
+      .group-card .card-cover svg { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); width: 84%; height: auto; }
+      .group-card .card-bar {
+        position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
+        background: rgba(0,0,0,.52); color: #fff; padding: 8px 12px 9px;
+      }
+      .group-card .card-name { font-size: 16.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .group-card .card-sub { font-size: 12px; opacity: .85; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .group-card .card-badge {
+        position: absolute; top: 9px; left: 9px; z-index: 3;
+        background: var(--green); color: #fff; font-size: 11.5px; font-weight: 700;
+        padding: 3px 9px; border-radius: 999px;
+      }
+      .group-card .card-menu {
+        position: absolute; top: 7px; right: 7px; z-index: 3;
+        width: 32px; height: 32px; border-radius: 50%;
+        background: rgba(0,0,0,.32); color: #fff; font-size: 17px; line-height: 1;
+        display: grid; place-items: center;
+      }
+      .home-empty { text-align: center; padding: 54px 30px 20px; color: var(--muted); line-height: 1.8; font-size: 15.5px; }
+      .home-empty svg { width: min(300px, 86vw); height: auto; }
+      .home-empty .t { font-size: 18px; font-weight: 700; color: var(--text); margin-top: 10px; }
+      .create-fixed {
+        position: fixed; z-index: 25; left: 50%; transform: translateX(-50%);
+        width: min(528px, calc(100vw - 32px));
+        bottom: calc(18px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        padding: 17px; background: var(--green); color: #fff;
+        font-size: 18px; font-weight: 800; border-radius: 14px; box-shadow: var(--shadow);
+      }
+      .create-fixed:active { background: var(--green-dark); }
+
+      /* 長按選單（bottom sheet） */
+      .sheet-mask {
+        position: fixed; inset: 0; z-index: 75; display: none;
+        background: rgba(0,0,0,.45); align-items: flex-end; justify-content: center;
+      }
+      .sheet-mask.open { display: flex; }
+      .sheet {
+        background: var(--surface); color: var(--text); width: 100%; max-width: 560px;
+        border-radius: 20px 20px 0 0; padding: 10px 16px calc(16px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+      }
+      .sheet .grab { width: 42px; height: 5px; border-radius: 999px; background: var(--line); margin: 2px auto 12px; }
+      .sheet .sheet-title { font-size: 17px; font-weight: 800; text-align: center; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+      .sheet button {
+        display: block; width: 100%; padding: 16px 8px; font-size: 16.5px; font-weight: 600;
+        text-align: center; border-bottom: 1px solid var(--line); min-height: 54px;
+      }
+      .sheet button:last-child { border-bottom: none; }
+      .sheet .danger { color: var(--red); font-weight: 800; }
+      .sheet .cancel { color: var(--muted); }
+
+      /* 明細封面主角群 */
+      .cover .scene { inset: auto 0 0 0; justify-content: center; }
+      .cover .scene svg { width: min(320px, 88%); height: auto; display: block; }
     </style>
   </head>
   <body>
-    <div class="wrap">
-      <!-- 頂欄 -->
+    <!-- 首頁：我的群組 -->
+    <div class="wrap home" id="homeView">
       <header class="topbar">
         <div class="logo" aria-hidden="true">
           <svg width="34" height="34" viewBox="0 0 48 48">
@@ -302,7 +374,30 @@
             <path d="M30 6a20 20 0 0 1 12 12H30Z" fill="#fff"/>
           </svg>
         </div>
-        <button class="group-title" id="groupTitle" type="button">
+        <div class="home-head">我的群組</div>
+        <div class="avatar" id="homeAvatar">我</div>
+      </header>
+      <main class="group-grid" id="groupGrid"></main>
+      <section class="home-empty" id="homeEmpty" style="display:none">
+        <div class="chi-scene" aria-hidden="true"></div>
+        <div class="t">還沒有群組</div>
+        <p>按下面「建立新群組」建立第一個帳本，<br>之後點卡片就能進去記帳分帳。</p>
+      </section>
+    </div>
+    <button class="create-fixed" id="homeCreate" type="button">建立新群組</button>
+
+    <!-- 明細頁 -->
+    <div id="detailView" style="display:none">
+    <div class="wrap">
+      <!-- 頂欄 -->
+      <header class="topbar">
+        <button class="logo" id="homeBtn" type="button" aria-label="回我的群組">
+          <svg width="34" height="34" viewBox="0 0 48 48">
+            <path d="M24 4a20 20 0 1 0 20 20H24Z" fill="none" stroke="#fff" stroke-width="3.4" stroke-linejoin="round"/>
+            <path d="M30 6a20 20 0 0 1 12 12H30Z" fill="#fff"/>
+          </svg>
+        </button>
+        <button class="group-title" id="groupTitle" type="button" aria-label="回我的群組">
           <span id="groupName">分帳</span><span class="chev">▾</span>
         </button>
         <div class="avatar" id="myAvatar">我</div>
@@ -314,7 +409,7 @@
           <div class="avatar sm" id="bubbleAvatar" style="background:#3b82f6">我</div>
           <div class="bubble" id="bubbleText">分帳小幫手，讓分帳更有效率！</div>
         </div>
-        <div class="scene" aria-hidden="true"><span>🌲</span><span>🏡</span><span>🌳</span><span>🪷</span></div>
+        <div class="scene chi-scene" aria-hidden="true"></div>
       </section>
 
       <!-- 功能按鈕 -->
@@ -346,15 +441,9 @@
         <div class="search-count" id="searchCount"></div>
       </div>
 
-      <!-- 無快照空狀態 -->
-      <section class="no-snapshot" id="noSnapshot">
-        <span class="big" aria-hidden="true">🧾</span>
-        <p>還沒連到帳本，請回 Telegram 私訊分帳小幫手，點『開啟分帳 App』按鈕開啟</p>
-        <button class="primary" id="emptyCreateGroup" type="button">建立新帳本</button>
-      </section>
-
       <!-- 支出列表 -->
       <main class="list" id="list"></main>
+    </div>
     </div>
 
     <button class="fab" id="fab" type="button" aria-label="新增支出">+</button>
@@ -421,18 +510,16 @@
     <section class="page" id="pageGroups">
       <div class="page-head">
         <button class="back" type="button" data-close aria-label="返回">‹</button>
-        <div class="title">我的帳本</div>
+        <div class="title">建立新群組</div>
       </div>
       <div class="page-body">
-        <div id="groupList"></div>
-
-        <div class="field-label" style="margin-top:34px">建立新帳本</div>
-        <input class="text-input" id="newGroupName" type="text" placeholder="帳本名稱，例如：東京旅行" autocomplete="off" />
+        <div class="field-label">群組名稱</div>
+        <input class="text-input" id="newGroupName" type="text" placeholder="例如：東京旅行" autocomplete="off" />
         <div class="field-label">目的</div>
         <div class="chips" id="purposeChips"></div>
         <div class="field-label">結算貨幣</div>
         <div class="chips" id="currencyChips"></div>
-        <button class="primary" id="createGroup" type="button">建立帳本</button>
+        <button class="primary" id="createGroup" type="button">建立群組</button>
       </div>
     </section>
 
@@ -465,6 +552,29 @@
         <div class="btns">
           <button class="copy" id="modalCopy" type="button">複製 JSON</button>
           <button class="close" id="modalClose" type="button">關閉</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 長按群組選單 -->
+    <div class="sheet-mask" id="sheetMask">
+      <div class="sheet" role="dialog" aria-modal="true">
+        <div class="grab"></div>
+        <div class="sheet-title" id="sheetTitle">群組</div>
+        <button type="button" id="sheetLeave">退出群組</button>
+        <button type="button" class="danger" id="sheetDelete" style="display:none">刪除群組</button>
+        <button type="button" class="cancel" id="sheetCancel">取消</button>
+      </div>
+    </div>
+
+    <!-- 確認彈窗 -->
+    <div class="modal-mask" id="confirmMask" style="z-index:85">
+      <div class="modal" role="alertdialog" aria-modal="true">
+        <h3 id="confirmTitle">確定嗎？</h3>
+        <p id="confirmText"></p>
+        <div class="btns">
+          <button class="close" id="confirmCancel" type="button">取消</button>
+          <button class="danger" id="confirmOk" type="button">確定</button>
         </div>
       </div>
     </div>
@@ -687,6 +797,236 @@
         count.textContent = q ? ("找到 " + expenses.length + " 筆支出、" + transfers.length + " 筆轉帳") : "";
       }
 
+
+      /* ================= 吉伊卡哇主角群（原創 chibi 小動物） ================= */
+      // 白色小倉鼠（中）+ 藍色貓耳（左）+ 黃色兔子（右），圓臉腮紅的氛圍
+      function chiikawaSvg() {
+        var o = 'stroke="#6b5546" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"';
+        return '<svg viewBox="0 0 340 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="可愛小動物主角群">' +
+          '<ellipse cx="170" cy="138" rx="150" ry="10" fill="rgba(20,145,58,.18)"/>' +
+          // 藍色貓耳（左）
+          '<g>' +
+            '<path d="M38 62 L30 24 L66 40 Z" fill="#7cc4ea" ' + o + '/>' +
+            '<path d="M112 62 L120 24 L84 40 Z" fill="#7cc4ea" ' + o + '/>' +
+            '<path d="M43 54 L39 36 L58 45 Z" fill="#ffd9e8"/>' +
+            '<path d="M107 54 L111 36 L92 45 Z" fill="#ffd9e8"/>' +
+            '<ellipse cx="75" cy="92" rx="46" ry="42" fill="#ffffff" ' + o + '/>' +
+            '<path d="M31 84 a46 42 0 0 1 88 0 q-14 -16 -28 -6 q-16 -14 -32 0 q-14 -10 -28 6 Z" fill="#7cc4ea"/>' +
+            '<ellipse cx="46" cy="104" rx="10" ry="6.5" fill="#ffb7cd"/>' +
+            '<ellipse cx="104" cy="104" rx="10" ry="6.5" fill="#ffb7cd"/>' +
+            '<circle cx="60" cy="94" r="3.6" fill="#3a2e28"/><circle cx="90" cy="94" r="3.6" fill="#3a2e28"/>' +
+            '<path d="M69 106 q3 4 6 0 q3 4 6 0" fill="none" ' + o + '/>' +
+            '<ellipse cx="52" cy="132" rx="11" ry="6" fill="#fff" ' + o + '/>' +
+            '<ellipse cx="98" cy="132" rx="11" ry="6" fill="#fff" ' + o + '/>' +
+          '</g>' +
+          // 黃色兔子（右）
+          '<g>' +
+            '<ellipse cx="248" cy="34" rx="11" ry="30" fill="#ffe08a" ' + o + ' transform="rotate(-9 248 34)"/>' +
+            '<ellipse cx="282" cy="34" rx="11" ry="30" fill="#ffe08a" ' + o + ' transform="rotate(9 282 34)"/>' +
+            '<ellipse cx="248" cy="38" rx="5" ry="19" fill="#ffb7cd" transform="rotate(-9 248 38)"/>' +
+            '<ellipse cx="282" cy="38" rx="5" ry="19" fill="#ffb7cd" transform="rotate(9 282 38)"/>' +
+            '<ellipse cx="265" cy="96" rx="44" ry="40" fill="#fff3c4" ' + o + '/>' +
+            '<ellipse cx="237" cy="108" rx="10" ry="6.5" fill="#ffb7cd"/>' +
+            '<ellipse cx="293" cy="108" rx="10" ry="6.5" fill="#ffb7cd"/>' +
+            '<circle cx="251" cy="98" r="3.6" fill="#3a2e28"/><circle cx="279" cy="98" r="3.6" fill="#3a2e28"/>' +
+            '<ellipse cx="265" cy="112" rx="6" ry="7.5" fill="#e56b7f" ' + o + '/>' +
+            '<ellipse cx="243" cy="134" rx="11" ry="6" fill="#fff3c4" ' + o + '/>' +
+            '<ellipse cx="287" cy="134" rx="11" ry="6" fill="#fff3c4" ' + o + '/>' +
+          '</g>' +
+          // 白色小倉鼠（中，前排）
+          '<g>' +
+            '<circle cx="132" cy="52" r="15" fill="#ffffff" ' + o + '/>' +
+            '<circle cx="208" cy="52" r="15" fill="#ffffff" ' + o + '/>' +
+            '<circle cx="132" cy="52" r="7" fill="#ffd9e8"/><circle cx="208" cy="52" r="7" fill="#ffd9e8"/>' +
+            '<ellipse cx="170" cy="94" rx="50" ry="45" fill="#ffffff" ' + o + '/>' +
+            '<ellipse cx="136" cy="108" rx="12" ry="7.5" fill="#ffb7cd"/>' +
+            '<ellipse cx="204" cy="108" rx="12" ry="7.5" fill="#ffb7cd"/>' +
+            '<circle cx="153" cy="96" r="4" fill="#3a2e28"/><circle cx="187" cy="96" r="4" fill="#3a2e28"/>' +
+            '<path d="M163 110 q3.5 4.5 7 0 q3.5 4.5 7 0" fill="none" ' + o + '/>' +
+            '<ellipse cx="144" cy="137" rx="12" ry="6.5" fill="#fff" ' + o + '/>' +
+            '<ellipse cx="196" cy="137" rx="12" ry="6.5" fill="#fff" ' + o + '/>' +
+          '</g></svg>';
+      }
+      document.querySelectorAll(".chi-scene").forEach(function (el) { el.innerHTML = chiikawaSvg(); });
+
+      /* ================= 我的群組（首頁） ================= */
+      var detailActive = false;
+      var CARD_GRADIENTS = [
+        "linear-gradient(180deg,#bfe8ff,#eaf8ee)",
+        "linear-gradient(180deg,#ffd9e8,#fff4e0)",
+        "linear-gradient(180deg,#d8f3c8,#eefbe7)",
+        "linear-gradient(180deg,#e3dcff,#fdeef7)",
+        "linear-gradient(180deg,#ffe9b8,#fff8e6)",
+        "linear-gradient(180deg,#c8f0e8,#eefaf3)"
+      ];
+      function isCreator(g) {
+        if (g.isCreator != null) return !!g.isCreator;
+        var cid = g.creatorId != null ? g.creatorId : (g.ownerId != null ? g.ownerId : g.createdBy);
+        return !!(cid != null && S.me && String(cid) === String(S.me.id));
+      }
+      function allGroups() {
+        var list = (S.groups || []).slice();
+        if (hasSnapshot && S.group && S.group.id != null &&
+            !list.some(function (g) { return String(g.id) === String(S.group.id); })) {
+          list.unshift(S.group);
+        }
+        return list;
+      }
+      function showHome() {
+        detailActive = false;
+        document.getElementById("detailView").style.display = "none";
+        document.getElementById("homeView").style.display = "";
+        document.getElementById("homeCreate").style.display = "";
+        fabEl.style.display = "none";
+        renderHome();
+        window.scrollTo(0, 0);
+      }
+      function showDetail() {
+        detailActive = true;
+        document.getElementById("homeView").style.display = "none";
+        document.getElementById("homeCreate").style.display = "none";
+        document.getElementById("detailView").style.display = "";
+        fabEl.style.display = currentPage ? "none" : "";
+        renderHeader(); renderList();
+        window.scrollTo(0, 0);
+      }
+      function enterGroup(g) {
+        if (String(g.id) === String(S.group.id) && hasSnapshot) { showDetail(); return; }
+        if (g.expenses || g.members || g.isLocal) {
+          var keepGroups = S.groups;
+          S = Object.assign({}, S, { group: g, groups: keepGroups });
+          S.expenses = g.expenses || []; S.transfers = g.transfers || [];
+          S.balances = g.balances || []; S.settle = g.settle || [];
+          S.members = g.members || (S.me ? [S.me] : []);
+          hasSnapshot = true;
+          showDetail();
+          return;
+        }
+        sendAction({ type: "switch_group", groupId: g.id });
+        if (!inTG) toast("已送出開啟「" + g.name + "」（預覽模式）");
+      }
+      function renderHome() {
+        var myName = S.me ? S.me.name : "我";
+        var ha = document.getElementById("homeAvatar");
+        ha.textContent = initial(myName);
+        ha.style.background = avatarColor(myName);
+        ha.style.color = "#fff";
+        var groups = allGroups();
+        var grid = document.getElementById("groupGrid");
+        document.getElementById("homeEmpty").style.display = groups.length ? "none" : "";
+        grid.style.display = groups.length ? "" : "none";
+        grid.innerHTML = groups.map(function (g, i) {
+          var current = hasSnapshot && String(g.id) === String(S.group.id);
+          var sub = [g.purpose || "帳本", g.currency || "",
+            g.memberCount != null ? g.memberCount + "人" : "",
+            isCreator(g) ? "我建立" : ""].filter(Boolean).join("・");
+          return '<div class="group-card" role="button" tabindex="0" data-card="' + i + '" aria-label="' + esc(g.name) + '">' +
+            '<div class="card-cover" style="background:' + CARD_GRADIENTS[i % CARD_GRADIENTS.length] + '">' + chiikawaSvg() + "</div>" +
+            (current ? '<span class="card-badge">目前帳本</span>' : "") +
+            '<button type="button" class="card-menu" data-menu="' + i + '" aria-label="群組選項">⋯</button>' +
+            '<div class="card-bar"><div class="card-name">' + esc(g.name) + '</div>' +
+            '<div class="card-sub">' + esc(sub) + "</div></div></div>";
+        }).join("");
+
+        grid.querySelectorAll("[data-card]").forEach(function (card) {
+          var g = groups[Number(card.getAttribute("data-card"))];
+          var timer = null, longPressed = false;
+          function start(e) {
+            if (e.target.closest("[data-menu]")) return;
+            longPressed = false;
+            clearTimeout(timer);
+            timer = setTimeout(function () {
+              longPressed = true;
+              if (tg && tg.HapticFeedback) { try { tg.HapticFeedback.impactOccurred("medium"); } catch (err) {} }
+              openGroupSheet(g);
+            }, 500);
+          }
+          function cancel() { clearTimeout(timer); }
+          card.addEventListener("pointerdown", start);
+          card.addEventListener("pointerup", cancel);
+          card.addEventListener("pointerleave", cancel);
+          card.addEventListener("pointercancel", cancel);
+          card.addEventListener("contextmenu", function (e) { e.preventDefault(); openGroupSheet(g); });
+          card.addEventListener("click", function (e) {
+            if (e.target.closest("[data-menu]")) return;
+            if (longPressed) { longPressed = false; return; }
+            enterGroup(g);
+          });
+          card.addEventListener("keydown", function (e) {
+            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); enterGroup(g); }
+          });
+        });
+        grid.querySelectorAll("[data-menu]").forEach(function (btn) {
+          btn.addEventListener("click", function (e) {
+            e.stopPropagation();
+            openGroupSheet(groups[Number(btn.getAttribute("data-menu"))]);
+          });
+        });
+      }
+
+      /* ---------- 長按選單：退出 / 刪除 ---------- */
+      var sheetGroup = null, pendingConfirm = null;
+      function openGroupSheet(g) {
+        sheetGroup = g;
+        document.getElementById("sheetTitle").textContent = g.name || "群組";
+        document.getElementById("sheetDelete").style.display = isCreator(g) ? "" : "none";
+        document.getElementById("sheetMask").classList.add("open");
+      }
+      function closeSheet() { document.getElementById("sheetMask").classList.remove("open"); }
+      document.getElementById("sheetCancel").addEventListener("click", closeSheet);
+      document.getElementById("sheetMask").addEventListener("click", function (e) {
+        if (e.target === this) closeSheet();
+      });
+      function askConfirm(title, text, okLabel, fn) {
+        document.getElementById("confirmTitle").textContent = title;
+        document.getElementById("confirmText").textContent = text;
+        document.getElementById("confirmOk").textContent = okLabel;
+        pendingConfirm = fn;
+        document.getElementById("confirmMask").classList.add("open");
+      }
+      document.getElementById("confirmCancel").addEventListener("click", function () {
+        pendingConfirm = null;
+        document.getElementById("confirmMask").classList.remove("open");
+      });
+      document.getElementById("confirmMask").addEventListener("click", function (e) {
+        if (e.target === this) { pendingConfirm = null; this.classList.remove("open"); }
+      });
+      document.getElementById("confirmOk").addEventListener("click", function () {
+        document.getElementById("confirmMask").classList.remove("open");
+        var fn = pendingConfirm; pendingConfirm = null;
+        if (fn) fn();
+      });
+      function removeGroupLocally(g) {
+        S.groups = (S.groups || []).filter(function (x) { return String(x.id) !== String(g.id); });
+        if (String(S.group.id) === String(g.id)) {
+          var next = S.groups[0];
+          S.group = next || { id: null, name: "分帳小幫手", currency: "TWD", purpose: "" };
+          S.expenses = []; S.transfers = []; S.balances = []; S.settle = [];
+          if (!next) hasSnapshot = false;
+        }
+        renderHome();
+      }
+      document.getElementById("sheetLeave").addEventListener("click", function () {
+        var g = sheetGroup; closeSheet();
+        if (!g) return;
+        askConfirm("退出「" + g.name + "」？",
+          "退出後你將不再是這個群組的成員，也看不到它的帳本。", "退出群組", function () {
+            removeGroupLocally(g);
+            sendAction({ type: "leave_group", groupId: g.id });
+            if (!inTG) toast("已退出「" + g.name + "」（預覽模式）");
+          });
+      });
+      document.getElementById("sheetDelete").addEventListener("click", function () {
+        var g = sheetGroup; closeSheet();
+        if (!g) return;
+        askConfirm("刪除「" + g.name + "」？",
+          "整個群組和所有支出紀錄都會被刪除，無法復原。", "刪除群組", function () {
+            removeGroupLocally(g);
+            sendAction({ type: "delete_group", groupId: g.id });
+            if (!inTG) toast("已刪除「" + g.name + "」（預覽模式）");
+          });
+      });
+
       /* ================= 子頁面開關 ================= */
       var fabEl = document.getElementById("fab");
       var currentPage = null;
@@ -699,7 +1039,7 @@
       }
       function closePages() {
         if (currentPage) { currentPage.classList.remove("open"); currentPage = null; }
-        fabEl.style.display = hasSnapshot ? "" : "none";
+        fabEl.style.display = detailActive ? "" : "none";
       }
       document.querySelectorAll("[data-open]").forEach(function (btn) {
         btn.addEventListener("click", function () { openPage(btn.getAttribute("data-open")); });
@@ -959,37 +1299,6 @@
         return "🧾";
       }
       function renderGroups() {
-        var box = document.getElementById("groupList");
-        if (!S.groups.length) {
-          box.innerHTML = '<p class="hint">還沒有帳本，在下方建立第一個。</p>';
-        } else box.innerHTML = S.groups.map(function (g, i) {
-          var current = String(g.id) === String(S.group.id);
-          return '<button type="button" class="group-row" data-group="' + i + '">' +
-            '<span class="gicon">' + purposeIcon(g.purpose) + "</span>" +
-            '<span class="gmain">' + esc(g.name) +
-            '<span class="gsub" style="display:block">' + esc(g.purpose || "帳本") + " · " + esc(g.currency || "") + "</span></span>" +
-            (current ? '<span class="cur">使用中 ✓</span>' : '<span class="gsub">切換 ›</span>') +
-            "</button>";
-        }).join("");
-        box.querySelectorAll("[data-group]").forEach(function (btn) {
-          btn.addEventListener("click", function () {
-            var g = S.groups[Number(btn.getAttribute("data-group"))];
-            if (String(g.id) === String(S.group.id)) { closePages(); return; }
-            if (g.expenses || g.members) {
-              // 快照內含完整資料的帳本，直接切換顯示
-              var keepGroups = S.groups;
-              S = Object.assign({}, S, g, { group: g, groups: keepGroups });
-              S.expenses = g.expenses || []; S.transfers = g.transfers || [];
-              S.balances = g.balances || []; S.settle = g.settle || [];
-              if (g.members) S.members = g.members;
-              renderAll(); closePages(); toast("已切換到「" + g.name + "」");
-            } else {
-              sendAction({ type: "switch_group", groupId: g.id });
-              if (!inTG) toast("已送出切換帳本（預覽模式）");
-            }
-          });
-        });
-
         var pBox = document.getElementById("purposeChips");
         pBox.innerHTML = PURPOSES.map(function (p) {
           return '<button type="button" class="chip' + (newGroup.purpose === p[0] ? " on" : "") +
@@ -1008,22 +1317,25 @@
           btn.addEventListener("click", function () { newGroup.currency = btn.getAttribute("data-currency"); markChipOn(cBox, btn); });
         });
       }
-      document.getElementById("groupTitle").addEventListener("click", function () {
+      document.getElementById("groupTitle").addEventListener("click", showHome);
+      document.getElementById("homeBtn").addEventListener("click", showHome);
+      document.getElementById("homeCreate").addEventListener("click", function () {
         renderGroups();
         openPage("pageGroups");
-      });
-      document.getElementById("emptyCreateGroup").addEventListener("click", function () {
-        renderGroups();
-        openPage("pageGroups");
+        requestAnimationFrame(function () { document.getElementById("newGroupName").focus(); });
       });
       document.getElementById("createGroup").addEventListener("click", function () {
         var name = document.getElementById("newGroupName").value.trim();
-        if (!name) { toast("請先輸入帳本名稱"); document.getElementById("newGroupName").focus(); return; }
-        S.groups.push({ id: "local-" + Date.now(), name: name, currency: newGroup.currency, purpose: newGroup.purpose });
+        if (!name) { toast("請先輸入群組名稱"); document.getElementById("newGroupName").focus(); return; }
+        S.groups.push({ id: "local-" + Date.now(), name: name, currency: newGroup.currency,
+          purpose: newGroup.purpose, isCreator: true, memberCount: 1, isLocal: true,
+          expenses: [], transfers: [], balances: [], settle: [],
+          members: S.me ? [S.me] : [] });
         document.getElementById("newGroupName").value = "";
-        renderGroups();
+        closePages();
+        showHome();
         sendAction({ type: "create_group", name: name, currency: newGroup.currency, purpose: newGroup.purpose });
-        if (!inTG) toast("已建立帳本「" + name + "」（預覽模式）");
+        if (!inTG) toast("已建立群組「" + name + "」（預覽模式）");
       });
 
       /* ================= 邀請成員 ================= */
@@ -1068,14 +1380,8 @@
       document.querySelector('[data-open="pageSettle"]').addEventListener("click", renderSettle);
       document.querySelector('[data-open="pageStats"]').addEventListener("click", renderStats);
       document.querySelector('[data-open="pageInvite"]').addEventListener("click", renderMembers);
-      if (!hasSnapshot) {
-        document.querySelector(".cover").style.display = "none";
-        document.querySelector(".actions").style.display = "none";
-        document.getElementById("list").style.display = "none";
-        fabEl.style.display = "none";
-        document.getElementById("noSnapshot").classList.add("show");
-      }
       renderAll();
+      showHome();
     </script>
   </body>
 </html>
