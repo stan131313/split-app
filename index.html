@@ -23,7 +23,7 @@
         --cover-a: #a8dfba;
         --cover-b: #eaf8ee;
         --bubble: #ffffff;
-        --shadow: 0 6px 20px rgba(20, 145, 58, .35);
+        --shadow: 0 2px 8px rgba(20, 145, 58, .28);
       }
       @media (prefers-color-scheme: dark) {
         :root {
@@ -49,7 +49,7 @@
         color: var(--text);
         padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
       }
-      button { font: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+      button { font: inherit; cursor: pointer; border: none; background: none; color: inherit; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
       input { font: inherit; color: inherit; }
       .wrap { max-width: 560px; margin: 0 auto; position: relative; }
 
@@ -80,10 +80,7 @@
       /* ---------- 封面 ---------- */
       .cover {
         position: relative; height: 168px; overflow: hidden;
-        background:
-          radial-gradient(ellipse 90% 70% at 15% 110%, rgba(32,178,75,.45), transparent 60%),
-          radial-gradient(ellipse 80% 65% at 85% 115%, rgba(32,178,75,.35), transparent 60%),
-          linear-gradient(180deg, var(--cover-a), var(--cover-b));
+        background: linear-gradient(180deg, var(--cover-a), var(--cover-b));
       }
       .cover .scene { position: absolute; inset: auto 0 6px 0; display: flex; justify-content: space-around; font-size: 42px; line-height: 1; pointer-events: none; }
       .cover .scene span:nth-child(2) { font-size: 54px; transform: translateY(-8px); }
@@ -92,7 +89,7 @@
         background: var(--bubble); color: var(--text);
         border-radius: 16px; border-top-left-radius: 4px;
         padding: 12px 16px; font-size: 16px; font-weight: 600;
-        box-shadow: 0 2px 10px rgba(0,0,0,.08);
+        box-shadow: 0 1px 4px rgba(0,0,0,.06);
         max-width: 82%;
       }
       .bubble .pos { color: var(--green-dark); }
@@ -131,6 +128,7 @@
       .expense {
         display: flex; align-items: center; gap: 14px;
         padding: 13px 18px; border-bottom: 1px solid var(--line);
+        content-visibility: auto; contain-intrinsic-size: auto 68px;
       }
       .expense .cat { font-size: 27px; width: 38px; text-align: center; flex: none; }
       .expense .main { flex: 1; min-width: 0; }
@@ -142,6 +140,7 @@
         display: flex; align-items: center; gap: 12px;
         background: var(--transfer-bg);
         padding: 12px 18px; font-size: 15.5px;
+        content-visibility: auto; contain-intrinsic-size: auto 58px;
       }
       .transfer b { font-weight: 700; }
       .empty { text-align: center; color: var(--muted); padding: 56px 24px; font-size: 15px; line-height: 1.7; }
@@ -166,9 +165,7 @@
         background: var(--bg); display: none;
         overflow-y: auto; overscroll-behavior: contain;
       }
-      .page.open { display: block; animation: slideup .22s ease; }
-      @keyframes slideup { from { transform: translateY(26px); opacity: .4; } to { transform: none; opacity: 1; } }
-      @media (prefers-reduced-motion: reduce) { .page.open { animation: none; } }
+      .page.open { display: block; }
       .page-head {
         position: sticky; top: 0; z-index: 5;
         background: var(--green); color: #fff;
@@ -262,13 +259,13 @@
       /* toast + JSON 預覽 */
       .toast {
         position: fixed; left: 50%; bottom: calc(100px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
-        transform: translateX(-50%) translateY(16px);
+        transform: translateX(-50%);
         background: rgba(20,24,21,.92); color: #fff;
         padding: 12px 20px; border-radius: 999px; font-size: 15px;
-        opacity: 0; pointer-events: none; transition: .25s; z-index: 80;
+        opacity: 0; pointer-events: none; transition: opacity .1s linear; z-index: 80;
         max-width: 88vw; text-align: center;
       }
-      .toast.show { opacity: 1; transform: translateX(-50%); }
+      .toast.show { opacity: 1; }
       .modal-mask {
         position: fixed; inset: 0; z-index: 70; display: none;
         background: rgba(0,0,0,.45); align-items: center; justify-content: center; padding: 22px;
@@ -702,16 +699,18 @@
       }
 
       /* ================= 子頁面開關 ================= */
+      var fabEl = document.getElementById("fab");
+      var currentPage = null;
       function openPage(id) {
-        document.querySelectorAll(".page.open").forEach(function (p) { p.classList.remove("open"); });
-        var page = document.getElementById(id);
-        page.classList.add("open");
-        page.scrollTop = 0;
-        document.getElementById("fab").style.display = "none";
+        if (currentPage) currentPage.classList.remove("open");
+        currentPage = document.getElementById(id);
+        currentPage.classList.add("open");
+        currentPage.scrollTop = 0;
+        fabEl.style.display = "none";
       }
       function closePages() {
-        document.querySelectorAll(".page.open").forEach(function (p) { p.classList.remove("open"); });
-        document.getElementById("fab").style.display = "";
+        if (currentPage) { currentPage.classList.remove("open"); currentPage = null; }
+        fabEl.style.display = "";
       }
       document.querySelectorAll("[data-open]").forEach(function (btn) {
         btn.addEventListener("click", function () { openPage(btn.getAttribute("data-open")); });
@@ -729,9 +728,11 @@
         if (opening) { searchInput.focus(); }
         else { searchQuery = ""; searchInput.value = ""; renderList(); }
       });
+      var searchRaf = 0;
       searchInput.addEventListener("input", function () {
         searchQuery = searchInput.value;
-        renderList();
+        if (searchRaf) return;
+        searchRaf = requestAnimationFrame(function () { searchRaf = 0; renderList(); });
       });
 
       /* ================= 匯出 CSV ================= */
@@ -776,6 +777,23 @@
         renderAddForm();
       }
 
+      function markChipOn(box, btn) {
+        var prev = box.querySelector(".chip.on");
+        if (prev) prev.classList.remove("on");
+        btn.classList.add("on");
+      }
+      // 只更新金額文字，不重建表單 DOM（打字/勾選時不卡）
+      function updatePerPerson() {
+        var amount = parseFloat(document.getElementById("amountInput").value) || 0;
+        var n = draft.splitIds.length;
+        var per = n && amount ? amount / n : 0;
+        document.getElementById("perPerson").textContent =
+          per ? n + " 人分，每人約 " + money(per) : "";
+        document.querySelectorAll("#splitList .member-row").forEach(function (row) {
+          var on = draft.splitIds.some(function (id) { return String(id) === row.getAttribute("data-split"); });
+          row.querySelector(".amt").textContent = on && per ? money(per) : "";
+        });
+      }
       function renderAddForm() {
         var catBox = document.getElementById("categoryChips");
         catBox.innerHTML = CATEGORIES.map(function (c) {
@@ -783,7 +801,10 @@
             '" data-cat="' + c + '">' + catIcon(c) + " " + c + "</button>";
         }).join("");
         catBox.querySelectorAll("[data-cat]").forEach(function (btn) {
-          btn.addEventListener("click", function () { draft.category = btn.getAttribute("data-cat"); renderAddForm(); });
+          btn.addEventListener("click", function () {
+            draft.category = btn.getAttribute("data-cat");
+            markChipOn(catBox, btn);
+          });
         });
 
         var payerBox = document.getElementById("payerChips");
@@ -796,19 +817,17 @@
             var id = btn.getAttribute("data-payer");
             var m = S.members.filter(function (x) { return String(x.id) === id; })[0];
             draft.payerId = m ? m.id : id;
-            renderAddForm();
+            markChipOn(payerBox, btn);
           });
         });
 
-        var amount = parseFloat(document.getElementById("amountInput").value) || 0;
-        var per = draft.splitIds.length && amount ? amount / draft.splitIds.length : 0;
         var splitBox = document.getElementById("splitList");
         splitBox.innerHTML = S.members.map(function (m) {
           var on = draft.splitIds.some(function (id) { return String(id) === String(m.id); });
           return '<button type="button" class="member-row" data-split="' + esc(m.id) + '">' +
             avatarHtml(m.name, true) +
             '<span class="name">' + esc(m.name) + (S.me && String(m.id) === String(S.me.id) ? "（我）" : "") + "</span>" +
-            (on && per ? '<span class="amt">' + esc(money(per)) + "</span>" : "") +
+            '<span class="amt"></span>' +
             '<span class="check' + (on ? " on" : "") + '">' + (on ? "✓" : "") + "</span></button>";
         }).join("");
         splitBox.querySelectorAll("[data-split]").forEach(function (btn) {
@@ -817,22 +836,24 @@
             var m = S.members.filter(function (x) { return String(x.id) === id; })[0];
             var realId = m ? m.id : id;
             var idx = draft.splitIds.findIndex(function (x) { return String(x) === String(realId); });
-            if (idx >= 0) draft.splitIds.splice(idx, 1); else draft.splitIds.push(realId);
-            renderAddForm();
+            var check = btn.querySelector(".check");
+            if (idx >= 0) { draft.splitIds.splice(idx, 1); check.classList.remove("on"); check.textContent = ""; }
+            else { draft.splitIds.push(realId); check.classList.add("on"); check.textContent = "✓"; }
+            updatePerPerson();
           });
         });
-
-        document.getElementById("perPerson").textContent =
-          amount && draft.splitIds.length
-            ? draft.splitIds.length + " 人分，每人約 " + money(amount / draft.splitIds.length)
-            : "";
+        updatePerPerson();
       }
-      document.getElementById("amountInput").addEventListener("input", renderAddForm);
+      var amountRaf = 0;
+      document.getElementById("amountInput").addEventListener("input", function () {
+        if (amountRaf) return;
+        amountRaf = requestAnimationFrame(function () { amountRaf = 0; updatePerPerson(); });
+      });
 
       document.getElementById("fab").addEventListener("click", function () {
         resetDraft();
         openPage("pageAdd");
-        setTimeout(function () { document.getElementById("amountInput").focus(); }, 260);
+        requestAnimationFrame(function () { document.getElementById("amountInput").focus(); });
       });
 
       document.getElementById("saveExpense").addEventListener("click", function () {
@@ -984,7 +1005,7 @@
             '" data-purpose="' + p[0] + '">' + p[1] + " " + p[0] + "</button>";
         }).join("");
         pBox.querySelectorAll("[data-purpose]").forEach(function (btn) {
-          btn.addEventListener("click", function () { newGroup.purpose = btn.getAttribute("data-purpose"); renderGroups(); });
+          btn.addEventListener("click", function () { newGroup.purpose = btn.getAttribute("data-purpose"); markChipOn(pBox, btn); });
         });
 
         var cBox = document.getElementById("currencyChips");
@@ -993,7 +1014,7 @@
             '" data-currency="' + c + '">' + sym(c) + " " + c + "</button>";
         }).join("");
         cBox.querySelectorAll("[data-currency]").forEach(function (btn) {
-          btn.addEventListener("click", function () { newGroup.currency = btn.getAttribute("data-currency"); renderGroups(); });
+          btn.addEventListener("click", function () { newGroup.currency = btn.getAttribute("data-currency"); markChipOn(cBox, btn); });
         });
       }
       document.getElementById("groupTitle").addEventListener("click", function () {
@@ -1032,12 +1053,9 @@
 
       /* ================= 初始化 ================= */
       function renderAll() {
+        // 子頁面（結算/統計/帳本/成員）開啟時才渲染，首屏不做多餘工作
         renderHeader();
         renderList();
-        renderSettle();
-        renderStats();
-        renderGroups();
-        renderMembers();
       }
       // 結算/統計頁每次打開重算，確保含本機新增的紀錄
       document.querySelector('[data-open="pageSettle"]').addEventListener("click", renderSettle);
