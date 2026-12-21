@@ -79,7 +79,7 @@
 
       /* ---------- 封面 ---------- */
       .cover {
-        position: relative; height: 198px; overflow: hidden;
+        position: relative; height: 142px; overflow: hidden;
         background: linear-gradient(180deg, var(--cover-a), var(--cover-b));
       }
       .cover .scene { position: absolute; inset: auto 0 6px 0; display: flex; justify-content: space-around; font-size: 42px; line-height: 1; pointer-events: none; }
@@ -359,9 +359,35 @@
       .sheet .danger { color: var(--red); font-weight: 800; }
       .sheet .cancel { color: var(--muted); }
 
-      /* 明細封面主角群 */
-      .cover .scene { inset: auto 0 0 0; justify-content: center; }
-      .cover .scene svg { width: min(320px, 88%); height: auto; display: block; }
+      /* 明細封面主角群（八隻排排站） */
+      .cover .scene { inset: auto 0 2px 0; justify-content: center; }
+      .cover .scene svg { width: min(540px, 98%); height: auto; display: block; }
+      .group-card .card-cover svg { width: 94%; bottom: 44px; }
+      .home-empty svg { width: min(430px, 100%); }
+      .expense { cursor: pointer; }
+      .expense:active { background: var(--datebar); }
+      .delete-btn {
+        width: 100%; margin-top: 14px; padding: 15px;
+        background: var(--surface); color: var(--red);
+        border: 1.5px solid var(--red); font-size: 16.5px; font-weight: 800; border-radius: 16px;
+      }
+      .pie-wrap { display: flex; justify-content: center; padding: 10px 0 4px; }
+      .pie-wrap svg { width: min(230px, 62vw); height: auto; }
+      .legend-row { display: flex; align-items: center; gap: 11px; padding: 11px 4px; border-bottom: 1px solid var(--line); font-size: 16px; }
+      .legend-row .dot { width: 15px; height: 15px; border-radius: 4px; flex: none; }
+      .legend-row .name { flex: 1; font-weight: 600; min-width: 0; }
+      .legend-row .sub { display: block; font-size: 12.5px; color: var(--muted); font-weight: 400; margin-top: 1px; }
+      .legend-row .amt { font-weight: 800; }
+      .legend-row .pct { color: var(--muted); font-size: 13.5px; min-width: 44px; text-align: right; }
+      .invite-link {
+        background: var(--datebar); border-radius: 12px; padding: 13px 15px;
+        font-size: 14.5px; word-break: break-all; line-height: 1.55; margin-top: 10px;
+      }
+      .share-row { display: flex; gap: 10px; margin-top: 12px; }
+      .share-row button { flex: 1; padding: 14px; border-radius: 14px; font-weight: 800; font-size: 16px; min-height: 50px; }
+      .share-row .copy-btn { background: var(--green); color: #fff; }
+      .share-row .share-btn { background: #229ed9; color: #fff; }
+      .tg-badge { font-size: 12px; color: #229ed9; font-weight: 700; margin-left: 7px; }
     </style>
   </head>
   <body>
@@ -405,10 +431,6 @@
 
       <!-- 封面 -->
       <section class="cover">
-        <div class="bubble-row">
-          <div class="avatar sm" id="bubbleAvatar" style="background:#3b82f6">我</div>
-          <div class="bubble" id="bubbleText">分帳小幫手，讓分帳更有效率！</div>
-        </div>
         <div class="scene chi-scene" aria-hidden="true"></div>
       </section>
 
@@ -452,7 +474,7 @@
     <section class="page" id="pageAdd">
       <div class="page-head">
         <button class="back" type="button" data-close aria-label="返回">‹</button>
-        <div class="title">新增支出</div>
+        <div class="title" id="addTitle">新增支出</div>
       </div>
       <div class="page-body">
         <div class="amount-row">
@@ -474,6 +496,7 @@
         <div id="splitList"></div>
 
         <button class="primary" id="saveExpense" type="button">儲存支出</button>
+        <button class="delete-btn" id="deleteExpense" type="button" style="display:none">刪除這筆支出</button>
       </div>
     </section>
 
@@ -502,6 +525,9 @@
           <div class="num" id="statTotal">—</div>
           <div class="cap" id="statCap">總支出</div>
         </div>
+        <div class="field-label" style="margin-top:30px">個人花費（每人分攤）</div>
+        <div id="personalStats"></div>
+        <div class="field-label" style="margin-top:30px">分類統計</div>
         <div id="statBars"></div>
       </div>
     </section>
@@ -530,7 +556,17 @@
         <div class="title">邀請成員</div>
       </div>
       <div class="page-body">
-        <p class="hint">點「加入帳本」成為成員，或直接輸入名字加入別人。</p>
+        <div id="inviteLinkBox" style="display:none">
+          <div class="field-label">邀請連結</div>
+          <p class="hint">把連結傳給朋友，對方用自己的 <b>Telegram 帳號</b>點開加入後，也能自己新增支出、一起分帳。</p>
+          <div class="invite-link" id="inviteLinkText"></div>
+          <div class="share-row">
+            <button type="button" class="copy-btn" id="copyInvite">複製連結</button>
+            <button type="button" class="share-btn" id="shareInvite">分享到 Telegram</button>
+          </div>
+        </div>
+        <p class="hint" id="inviteFallback">把 <b>@fanfan_split_bot</b> 加進你們的 Telegram 群組，每個人點邀請連結或在群組開啟 App 加入帳本後，都能自己新增支出。</p>
+        <p class="hint" style="margin-top:14px">點「加入帳本」成為成員，或直接輸入名字加入別人。</p>
         <button class="primary" id="joinGroup" type="button" style="margin-top:18px">加入帳本</button>
 
         <div class="field-label" style="margin-top:34px">目前成員</div>
@@ -605,18 +641,36 @@
 
       var snapshot = loadSnapshot();
       var hasSnapshot = !!snapshot;
+      // 後端 session：URL 參數 s 優先，其次快照的 session 欄位；沒有它 /api/* 會 401
+      var sessionToken = null;
+      try {
+        sessionToken = new URLSearchParams(location.search).get("s") ||
+          (snapshot && snapshot.session) || null;
+      } catch (e) {
+        sessionToken = (snapshot && snapshot.session) || null;
+      }
       var S = snapshot || {
         group: { id: null, name: "分帳小幫手", currency: "TWD", purpose: "" },
         me: null, members: [], expenses: [], transfers: [],
         balances: [], settle: [], groups: []
       };
-      S.members = S.members || [];
-      S.expenses = S.expenses || [];
-      S.transfers = S.transfers || [];
-      S.balances = S.balances || [];
-      S.settle = S.settle || [];
-      S.groups = S.groups || [S.group];
-      if (!S.me && S.members.length) S.me = S.members[0];
+      function normalizeState(data) {
+        var st = data || {};
+        st.group = st.group || { id: null, name: "分帳", currency: "TWD", purpose: "" };
+        st.members = st.members || [];
+        st.expenses = st.expenses || [];
+        st.transfers = st.transfers || [];
+        st.balances = st.balances || [];
+        st.settle = st.settle || [];
+        st.groups = st.groups || [st.group];
+        st.inviteLink = st.inviteLink || st.group.inviteLink || null;
+        st.session = st.session || sessionToken || null;
+        if (st.session) sessionToken = st.session;
+        if (!st.me && st.members.length) st.me = st.members[0];
+        return st;
+      }
+      S = normalizeState(S);
+      initBalances();
 
       /* ================= 工具 ================= */
       var SYMBOLS = { TWD: "NT$", JPY: "¥", KRW: "₩", USD: "$", EUR: "€", THB: "฿", CNY: "¥", HKD: "HK$" };
@@ -674,6 +728,98 @@
         return m[1] + "年" + Number(m[2]) + "月" + Number(m[3]) + "日";
       }
 
+      function findMember(v) {
+        if (v == null) return null;
+        for (var i = 0; i < S.members.length; i++) {
+          if (String(S.members[i].id) === String(v) || S.members[i].name === v) return S.members[i];
+        }
+        return null;
+      }
+      function expensePayer(e) { return findMember(e.payerId != null ? e.payerId : e.payer); }
+      function expenseSplit(e) {
+        var ids = e.splitWith || e.splitIds || null;
+        if (ids && ids.length) {
+          var out = [];
+          ids.forEach(function (id) { var m = findMember(id); if (m && out.indexOf(m) < 0) out.push(m); });
+          if (out.length) return out;
+        }
+        return S.members.slice();
+      }
+      function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+      // 由支出+轉帳算每人結餘：正=應收（別人欠他）、負=應付
+      function computeBalances() {
+        var map = {}, order = [];
+        function add(name, amt) {
+          if (!name) return;
+          if (!(name in map)) { map[name] = 0; order.push(name); }
+          map[name] += amt;
+        }
+        S.members.forEach(function (m) { add(m.name, 0); });
+        S.expenses.forEach(function (e) {
+          var amt = Number(e.amount) || 0;
+          var payer = expensePayer(e);
+          add(payer ? payer.name : memberName(e.payer), amt);
+          var split = expenseSplit(e);
+          if (split.length) split.forEach(function (m) { add(m.name, -amt / split.length); });
+        });
+        S.transfers.forEach(function (t) {
+          var amt = Number(t.amount) || 0;
+          var from = findMember(t.from), to = findMember(t.to);
+          add(from ? from.name : memberName(t.from), amt);
+          add(to ? to.name : memberName(t.to), -amt);
+        });
+        return order.map(function (name) { return { name: name, amount: round2(map[name]) }; });
+      }
+      // 最少轉帳次數：欠最多的人先付給應收最多的人
+      function deriveSettle() {
+        var debtors = [], creditors = [];
+        (S.balances || []).forEach(function (b) {
+          var amt = round2(b.amount);
+          if (amt < -0.005) debtors.push({ name: b.name, amt: -amt });
+          else if (amt > 0.005) creditors.push({ name: b.name, amt: amt });
+        });
+        debtors.sort(function (a, b) { return b.amt - a.amt; });
+        creditors.sort(function (a, b) { return b.amt - a.amt; });
+        var out = [], i = 0, j = 0;
+        while (i < debtors.length && j < creditors.length) {
+          var pay = round2(Math.min(debtors[i].amt, creditors[j].amt));
+          if (pay > 0.005) out.push({ from: debtors[i].name, to: creditors[j].name, amount: pay });
+          debtors[i].amt = round2(debtors[i].amt - pay);
+          creditors[j].amt = round2(creditors[j].amt - pay);
+          if (debtors[i].amt <= 0.005) i++;
+          if (creditors[j].amt <= 0.005) j++;
+        }
+        return out;
+      }
+      function initBalances() {
+        var hasBal = (S.balances || []).some(function (b) { return Math.abs(Number(b.amount) || 0) > 0.005; });
+        if (!hasBal && (S.expenses.length || S.transfers.length)) {
+          // 快照沒給結餘（或全為 0）但有支出：自己算，不要顯示空白
+          S.balances = computeBalances();
+        }
+        S.settle = deriveSettle();
+      }
+      // 本機新增/編輯/刪除支出時，即時調整結餘
+      function applyExpenseEffect(e, sign) {
+        if (!S.balances || !S.balances.length) {
+          S.balances = S.members.map(function (m) { return { name: m.name, amount: 0 }; });
+        }
+        var map = {};
+        S.balances.forEach(function (b) { map[b.name] = b; });
+        function add(name, amt) {
+          if (!name) return;
+          if (!map[name]) { map[name] = { name: name, amount: 0 }; S.balances.push(map[name]); }
+          map[name].amount = round2(map[name].amount + amt);
+        }
+        var amt = (Number(e.amount) || 0) * sign;
+        var payer = expensePayer(e);
+        add(payer ? payer.name : memberName(e.payer), amt);
+        var split = expenseSplit(e);
+        if (split.length) split.forEach(function (m) { add(m.name, -amt / split.length); });
+        S.settle = deriveSettle();
+      }
+
+      function uid() { return "local-" + Date.now() + "-" + Math.floor(Math.random() * 1e9); }
       var toastTimer = null;
       function toast(msg) {
         var el = document.getElementById("toast");
@@ -693,13 +839,108 @@
         try { tg.ready(); tg.expand(); } catch (e) {}
         try { if (tg.setHeaderColor) tg.setHeaderColor("#20b24b"); } catch (e) {}
       }
+      var initData = (tg && tg.initData) || "";
+      function unwrapSnapshot(data) {
+        if (!data || typeof data !== "object") return null;
+        var snap = data.snapshot || data.state || data.data || data;
+        if (!snap || typeof snap !== "object") return null;
+        if (!snap.group && !snap.groups) return null;
+        return snap;
+      }
+      function applySnapshot(data, actionType) {
+        if (data && data.session) sessionToken = data.session;
+        var snap = unwrapSnapshot(data);
+        if (!snap) return false;
+        var keepGroups = S.groups;
+        S = normalizeState(snap);
+        if (!S.groups.length && keepGroups) S.groups = keepGroups;
+        initBalances();
+        if (actionType === "switch_group") { showDetail(); }
+        else if (actionType === "create_group" || actionType === "leave_group" || actionType === "delete_group") { showHome(); }
+        else if (detailActive) {
+          renderHeader(); renderList();
+          if (currentPage) {
+            if (currentPage.id === "pageSettle") renderSettle();
+            else if (currentPage.id === "pageStats") renderStats();
+            else if (currentPage.id === "pageInvite") renderMembers();
+          }
+        } else { renderHome(); }
+        return true;
+      }
+      // 頁面放穩定網址，後端 tunnel 網址由 URL 參數 api 傳入；
+      // 沒有 api 參數時 apiBase 為空字串，走相對路徑（同源 /api/*）。
+      // 安全：api 參數只接受自家 tunnel 供應商的 https 網址
+      // （serveo / cloudflared quick tunnel），其他任意網址一律忽略，
+      // 避免偽造連結把 session / initData 送到陌生主機。
+      var apiBase = "";
+      try {
+        var apiParam = new URLSearchParams(location.search).get("api") || "";
+        if (apiParam) {
+          var apiUrl = new URL(apiParam);
+          var apiHost = apiUrl.hostname.toLowerCase();
+          var tunnelHost = /\.serveousercontent\.com$/.test(apiHost) ||
+            /\.trycloudflare\.com$/.test(apiHost);
+          if (apiUrl.protocol === "https:" && tunnelHost &&
+              !apiUrl.username && !apiUrl.password &&
+              (!apiUrl.port || apiUrl.port === "443") &&
+              (apiUrl.pathname === "/" || apiUrl.pathname === "")) {
+            apiBase = apiUrl.origin;
+          }
+        }
+      } catch (e) { apiBase = ""; }
+      function apiPost(path, body) {
+        // 跨網域 tunnel（api 參數指定）只送 bot 發的 session，不送
+        // Telegram initData：偽造連結不知道使用者的 session，
+        // 就拿不到任何可重放的登入憑證。同源相對路徑才送 initData。
+        if (apiBase) {
+          body = Object.assign({}, body, { initData: "" });
+        }
+        var ctrl = ("AbortController" in window) ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 9000) : null;
+        return fetch(apiBase + path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: ctrl ? ctrl.signal : undefined
+        }).then(function (res) {
+          if (timer) clearTimeout(timer);
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.json();
+        }, function (err) { if (timer) clearTimeout(timer); throw err; });
+      }
+      var ACTION_TOAST = {
+        add_expense: "已新增支出", edit_expense: "已更新支出", delete_expense: "已刪除支出",
+        join_group: "已加入帳本", add_member: "已加入成員", create_group: "已建立群組",
+        leave_group: "已退出群組", delete_group: "已刪除群組", settle: "已標記為已付"
+      };
       function sendAction(action) {
+        // 有 initData 或 session 就走後端 API 同步（外面 Open 按鈕開也能同步），失敗才 fallback sendData。
+        // 跨網域 tunnel 必須有 bot 發的 session 才呼叫 API（見 apiPost 說明）。
+        if (apiBase ? sessionToken : (initData || sessionToken)) {
+          apiPost("/api/action", { initData: initData, session: sessionToken, action: action }).then(function (data) {
+            if (applySnapshot(data, action.type)) {
+              if (ACTION_TOAST[action.type]) toast(ACTION_TOAST[action.type]);
+            } else if (ACTION_TOAST[action.type]) {
+              toast(ACTION_TOAST[action.type]);
+            }
+          }).catch(function () { sendViaTelegram(action); });
+          return;
+        }
+        sendViaTelegram(action);
+      }
+      function sendViaTelegram(action) {
         var payload = JSON.stringify(action);
         if (inTG) {
           try { tg.sendData(payload); return; } catch (e) { /* 落到預覽彈窗 */ }
         }
         document.getElementById("modalJson").textContent = JSON.stringify(action, null, 2);
         document.getElementById("modalMask").classList.add("open");
+      }
+      function fetchLatestState() {
+        if (apiBase ? !sessionToken : (!initData && !sessionToken)) return;
+        apiPost("/api/state", { initData: initData, session: sessionToken }).then(function (data) {
+          applySnapshot(data, null);
+        }).catch(function () { /* 失敗就用快照 d 參數的資料 */ });
       }
       document.getElementById("modalClose").addEventListener("click", function () {
         document.getElementById("modalMask").classList.remove("open");
@@ -724,22 +965,6 @@
         av.textContent = initial(myName);
         av.style.background = avatarColor(myName);
         av.style.color = "#fff";
-        var ba = document.getElementById("bubbleAvatar");
-        ba.textContent = initial(myName);
-        ba.style.background = avatarColor(myName);
-
-        var bubble = document.getElementById("bubbleText");
-        var mine = null;
-        S.balances.forEach(function (b) { if (b.name === myName) mine = b.amount; });
-        if (mine == null || Math.abs(mine) < 0.005) {
-          bubble.textContent = S.expenses.length
-            ? "目前帳目結清，沒有人欠誰 🎉"
-            : "分帳小幫手，讓分帳更有效率！按 + 記第一筆";
-        } else if (mine > 0) {
-          bubble.innerHTML = "你目前應收 <span class=\"pos\">" + esc(money(mine)) + "</span>，點「結算」看誰要付你";
-        } else {
-          bubble.innerHTML = "你目前應付 <span class=\"neg\">" + esc(money(-mine)) + "</span>，點「結算」看要付給誰";
-        }
       }
 
       function renderList() {
@@ -781,11 +1006,19 @@
                 esc(money(t.amount)) + "</div></div>";
             });
             byDate[k].expenses.forEach(function (e) {
-              var share = Number(e.myShare) || 0;
-              html += '<div class="expense">' +
+              var share;
+              if (e.splitWith && e.splitWith.length) {
+                var split = expenseSplit(e);
+                var meIn = S.me && split.some(function (m) { return String(m.id) === String(S.me.id); });
+                share = meIn && split.length ? round2((Number(e.amount) || 0) / split.length) : 0;
+              } else {
+                share = Number(e.myShare) || 0;
+              }
+              var payer = expensePayer(e);
+              html += '<div class="expense" role="button" tabindex="0" data-expense="' + S.expenses.indexOf(e) + '" aria-label="編輯支出">' +
                 '<div class="cat">' + catIcon(e.category) + "</div>" +
                 '<div class="main"><div class="desc">' + esc(e.desc || catLabel(e.category)) + "</div>" +
-                '<div class="sub">' + esc(memberName(e.payer)) + " 先付 " + esc(money(e.amount)) + "</div></div>" +
+                '<div class="sub">' + esc(payer ? payer.name : memberName(e.payer)) + " 先付 " + esc(money(e.amount)) + "</div></div>" +
                 '<div class="share' + (share ? "" : " zero") + '">' +
                 (share ? esc(money(share)) : "—") + "</div></div>";
             });
@@ -793,59 +1026,99 @@
           list.innerHTML = html;
         }
 
+        list.querySelectorAll("[data-expense]").forEach(function (row) {
+          function open() {
+            var e = S.expenses[Number(row.getAttribute("data-expense"))];
+            if (e) openEditExpense(e);
+          }
+          row.addEventListener("click", open);
+          row.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); }
+          });
+        });
         var count = document.getElementById("searchCount");
         count.textContent = q ? ("找到 " + expenses.length + " 筆支出、" + transfers.length + " 筆轉帳") : "";
       }
 
 
-      /* ================= 吉伊卡哇主角群（原創 chibi 小動物） ================= */
-      // 白色小倉鼠（中）+ 藍色貓耳（左）+ 黃色兔子（右），圓臉腮紅的氛圍
+      /* ================= 八隻主角群（原創 chibi 小動物） ================= */
+      // 吉伊、小八、烏薩奇、栗子饅頭、海獺、飛鼠、古本、獅薩氛圍，排排站
       function chiikawaSvg() {
-        var o = 'stroke="#6b5546" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"';
-        return '<svg viewBox="0 0 340 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="可愛小動物主角群">' +
-          '<ellipse cx="170" cy="138" rx="150" ry="10" fill="rgba(20,145,58,.18)"/>' +
-          // 藍色貓耳（左）
-          '<g>' +
-            '<path d="M38 62 L30 24 L66 40 Z" fill="#7cc4ea" ' + o + '/>' +
-            '<path d="M112 62 L120 24 L84 40 Z" fill="#7cc4ea" ' + o + '/>' +
-            '<path d="M43 54 L39 36 L58 45 Z" fill="#ffd9e8"/>' +
-            '<path d="M107 54 L111 36 L92 45 Z" fill="#ffd9e8"/>' +
-            '<ellipse cx="75" cy="92" rx="46" ry="42" fill="#ffffff" ' + o + '/>' +
-            '<path d="M31 84 a46 42 0 0 1 88 0 q-14 -16 -28 -6 q-16 -14 -32 0 q-14 -10 -28 6 Z" fill="#7cc4ea"/>' +
-            '<ellipse cx="46" cy="104" rx="10" ry="6.5" fill="#ffb7cd"/>' +
-            '<ellipse cx="104" cy="104" rx="10" ry="6.5" fill="#ffb7cd"/>' +
-            '<circle cx="60" cy="94" r="3.6" fill="#3a2e28"/><circle cx="90" cy="94" r="3.6" fill="#3a2e28"/>' +
-            '<path d="M69 106 q3 4 6 0 q3 4 6 0" fill="none" ' + o + '/>' +
-            '<ellipse cx="52" cy="132" rx="11" ry="6" fill="#fff" ' + o + '/>' +
-            '<ellipse cx="98" cy="132" rx="11" ry="6" fill="#fff" ' + o + '/>' +
-          '</g>' +
-          // 黃色兔子（右）
-          '<g>' +
-            '<ellipse cx="248" cy="34" rx="11" ry="30" fill="#ffe08a" ' + o + ' transform="rotate(-9 248 34)"/>' +
-            '<ellipse cx="282" cy="34" rx="11" ry="30" fill="#ffe08a" ' + o + ' transform="rotate(9 282 34)"/>' +
-            '<ellipse cx="248" cy="38" rx="5" ry="19" fill="#ffb7cd" transform="rotate(-9 248 38)"/>' +
-            '<ellipse cx="282" cy="38" rx="5" ry="19" fill="#ffb7cd" transform="rotate(9 282 38)"/>' +
-            '<ellipse cx="265" cy="96" rx="44" ry="40" fill="#fff3c4" ' + o + '/>' +
-            '<ellipse cx="237" cy="108" rx="10" ry="6.5" fill="#ffb7cd"/>' +
-            '<ellipse cx="293" cy="108" rx="10" ry="6.5" fill="#ffb7cd"/>' +
-            '<circle cx="251" cy="98" r="3.6" fill="#3a2e28"/><circle cx="279" cy="98" r="3.6" fill="#3a2e28"/>' +
-            '<ellipse cx="265" cy="112" rx="6" ry="7.5" fill="#e56b7f" ' + o + '/>' +
-            '<ellipse cx="243" cy="134" rx="11" ry="6" fill="#fff3c4" ' + o + '/>' +
-            '<ellipse cx="287" cy="134" rx="11" ry="6" fill="#fff3c4" ' + o + '/>' +
-          '</g>' +
-          // 白色小倉鼠（中，前排）
-          '<g>' +
-            '<circle cx="132" cy="52" r="15" fill="#ffffff" ' + o + '/>' +
-            '<circle cx="208" cy="52" r="15" fill="#ffffff" ' + o + '/>' +
-            '<circle cx="132" cy="52" r="7" fill="#ffd9e8"/><circle cx="208" cy="52" r="7" fill="#ffd9e8"/>' +
-            '<ellipse cx="170" cy="94" rx="50" ry="45" fill="#ffffff" ' + o + '/>' +
-            '<ellipse cx="136" cy="108" rx="12" ry="7.5" fill="#ffb7cd"/>' +
-            '<ellipse cx="204" cy="108" rx="12" ry="7.5" fill="#ffb7cd"/>' +
-            '<circle cx="153" cy="96" r="4" fill="#3a2e28"/><circle cx="187" cy="96" r="4" fill="#3a2e28"/>' +
-            '<path d="M163 110 q3.5 4.5 7 0 q3.5 4.5 7 0" fill="none" ' + o + '/>' +
-            '<ellipse cx="144" cy="137" rx="12" ry="6.5" fill="#fff" ' + o + '/>' +
-            '<ellipse cx="196" cy="137" rx="12" ry="6.5" fill="#fff" ' + o + '/>' +
-          '</g></svg>';
+        var o = 'stroke="#6b5546" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"';
+        function cheeks(cx) {
+          return '<ellipse cx="' + (cx - 21) + '" cy="105" rx="9" ry="6" fill="#ffb7cd"/>' +
+                 '<ellipse cx="' + (cx + 21) + '" cy="105" rx="9" ry="6" fill="#ffb7cd"/>';
+        }
+        function eyes(cx, heart) {
+          if (heart) {
+            function h(x) {
+              return '<path d="M' + x + ' 98 c-5 -7 -14 -1 -9 6 l9 8 l9 -8 c5 -7 -4 -13 -9 -6 Z" fill="#e56b7f"/>';
+            }
+            return h(cx - 12) + h(cx + 12);
+          }
+          return '<circle cx="' + (cx - 11) + '" cy="95" r="3.4" fill="#3a2e28"/>' +
+                 '<circle cx="' + (cx + 11) + '" cy="95" r="3.4" fill="#3a2e28"/>';
+        }
+        function mouth(cx, kind) {
+          if (kind === "open") return '<ellipse cx="' + cx + '" cy="109" rx="5.5" ry="7" fill="#e56b7f" ' + o + '/>';
+          if (kind === "line") return '<path d="M' + (cx - 5) + ' 108 q5 4 10 0" fill="none" ' + o + '/>';
+          return '<path d="M' + (cx - 7) + ' 107 q3.5 4.5 7 0 q3.5 4.5 7 0" fill="none" ' + o + '/>';
+        }
+        function body(cx, fill) {
+          return '<ellipse cx="' + cx + '" cy="94" rx="35" ry="40" fill="' + fill + '" ' + o + '/>' +
+                 '<ellipse cx="' + (cx - 16) + '" cy="133" rx="10" ry="5.5" fill="' + fill + '" ' + o + '/>' +
+                 '<ellipse cx="' + (cx + 16) + '" cy="133" rx="10" ry="5.5" fill="' + fill + '" ' + o + '/>';
+        }
+        var c = [42, 122, 202, 282, 362, 442, 522, 602];
+        var g = "";
+        // 1 吉伊：白色小倉鼠、圓耳朵
+        g += '<g><circle cx="' + (c[0] - 23) + '" cy="60" r="11" fill="#fff" ' + o + '/>' +
+             '<circle cx="' + (c[0] + 23) + '" cy="60" r="11" fill="#fff" ' + o + '/>' +
+             body(c[0], "#ffffff") + cheeks(c[0]) + eyes(c[0]) + mouth(c[0]) + "</g>";
+        // 2 小八：藍色蝴蝶結
+        g += '<g>' + body(c[1], "#ffffff") +
+             '<path d="M' + c[1] + ' 56 L' + (c[1] - 26) + ' 38 L' + (c[1] - 21) + ' 66 Z" fill="#5aa9dd" ' + o + '/>' +
+             '<path d="M' + c[1] + ' 56 L' + (c[1] + 26) + ' 38 L' + (c[1] + 21) + ' 66 Z" fill="#5aa9dd" ' + o + '/>' +
+             '<circle cx="' + c[1] + '" cy="56" r="7" fill="#3d8bc4" ' + o + '/>' +
+             '<ellipse cx="' + (c[1] + 32) + '" cy="126" rx="7" ry="13" fill="#5aa9dd" ' + o + ' transform="rotate(24 ' + (c[1] + 32) + ' 126)"/>' +
+             cheeks(c[1]) + eyes(c[1]) + mouth(c[1]) + "</g>";
+        // 3 烏薩奇：黃色長耳兔
+        g += '<g><ellipse cx="' + (c[2] - 14) + '" cy="32" rx="9" ry="27" fill="#ffe08a" ' + o + ' transform="rotate(-8 ' + (c[2] - 14) + ' 32)"/>' +
+             '<ellipse cx="' + (c[2] + 14) + '" cy="32" rx="9" ry="27" fill="#ffe08a" ' + o + ' transform="rotate(8 ' + (c[2] + 14) + ' 32)"/>' +
+             '<ellipse cx="' + (c[2] - 14) + '" cy="36" rx="4" ry="17" fill="#ffb7cd" transform="rotate(-8 ' + (c[2] - 14) + ' 36)"/>' +
+             '<ellipse cx="' + (c[2] + 14) + '" cy="36" rx="4" ry="17" fill="#ffb7cd" transform="rotate(8 ' + (c[2] + 14) + ' 36)"/>' +
+             body(c[2], "#fff3c4") + cheeks(c[2]) + eyes(c[2]) + mouth(c[2], "open") + "</g>";
+        // 4 栗子饅頭：棕色栗子頭
+        g += '<g>' + body(c[3], "#f7e3c3") +
+             '<path d="M' + (c[3] - 35) + ' 90 a35 40 0 0 1 70 0 q-35 -17 -70 0 Z" fill="#a9714b"/>' +
+             cheeks(c[3]) + eyes(c[3]) + mouth(c[3], "line") + "</g>";
+        // 5 海獺：圍巾 + 額頭 X 疤
+        g += '<g>' + body(c[4], "#f3e2c7") +
+             '<path d="M' + (c[4] - 27) + ' 66 l9 9 M' + (c[4] - 18) + ' 66 l-9 9" ' + o + ' fill="none"/>' +
+             cheeks(c[4]) + eyes(c[4]) + mouth(c[4], "line") +
+             '<ellipse cx="' + c[4] + '" cy="121" rx="33" ry="10" fill="#ffffff" ' + o + '/></g>';
+        // 6 飛鼠：大耳朵、藍色額點、蓬鬆尾巴
+        g += '<g><ellipse cx="' + c[5] + '" cy="140" rx="17" ry="8" fill="#cfeaf8" ' + o + '/>' +
+             '<ellipse cx="' + (c[5] - 29) + '" cy="60" rx="13" ry="18" fill="#fff" ' + o + ' transform="rotate(-22 ' + (c[5] - 29) + ' 60)"/>' +
+             '<ellipse cx="' + (c[5] + 29) + '" cy="60" rx="13" ry="18" fill="#fff" ' + o + ' transform="rotate(22 ' + (c[5] + 29) + ' 60)"/>' +
+             '<ellipse cx="' + (c[5] - 29) + '" cy="62" rx="6" ry="11" fill="#bfe3f5" transform="rotate(-22 ' + (c[5] - 29) + ' 62)"/>' +
+             '<ellipse cx="' + (c[5] + 29) + '" cy="62" rx="6" ry="11" fill="#bfe3f5" transform="rotate(22 ' + (c[5] + 29) + ' 62)"/>' +
+             body(c[5], "#ffffff") +
+             '<circle cx="' + c[5] + '" cy="73" r="5" fill="#bfe3f5"/>' +
+             cheeks(c[5]) + eyes(c[5]) + mouth(c[5]) + "</g>";
+        // 7 古本：粉紅螃蟹鉗耳朵
+        g += '<g><circle cx="' + (c[6] - 26) + '" cy="54" r="13" fill="#f7a8b8" ' + o + '/>' +
+             '<circle cx="' + (c[6] + 26) + '" cy="54" r="13" fill="#f7a8b8" ' + o + '/>' +
+             '<path d="M' + (c[6] - 26) + ' 42 l0 10 M' + (c[6] + 26) + ' 42 l0 10" ' + o + ' fill="none"/>' +
+             body(c[6], "#ffe3e8") + cheeks(c[6]) + eyes(c[6]) + mouth(c[6]) + "</g>";
+        // 8 獅薩：橘色鬃毛、愛心眼
+        var mane = "";
+        [[-30, 68], [-34, 94], [-28, 120], [30, 68], [34, 94], [28, 120], [-16, 52], [16, 52], [0, 48]].forEach(function (d) {
+          mane += '<circle cx="' + (c[7] + d[0]) + '" cy="' + d[1] + '" r="13" fill="#f2a65a" ' + o + '/>';
+        });
+        g += "<g>" + mane + body(c[7], "#fff3c4") + cheeks(c[7]) + eyes(c[7], true) + mouth(c[7]) + "</g>";
+        return '<svg viewBox="0 0 640 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="八隻可愛小動物排排站">' +
+          '<ellipse cx="320" cy="141" rx="305" ry="8" fill="rgba(20,145,58,.16)"/>' + g + "</svg>";
       }
       document.querySelectorAll(".chi-scene").forEach(function (el) { el.innerHTML = chiikawaSvg(); });
 
@@ -1094,16 +1367,36 @@
 
       /* ================= 新增支出 ================= */
       var CATEGORIES = ["餐飲", "交通", "住宿", "購物", "娛樂", "其他"];
-      var draft = { category: "餐飲", payerId: null, splitIds: [] };
+      var draft = { category: "餐飲", payerId: null, splitIds: [], editingId: null };
 
       function resetDraft() {
         draft.category = "餐飲";
+        draft.editingId = null;
         draft.payerId = S.me ? S.me.id : (S.members[0] && S.members[0].id);
         draft.splitIds = S.members.map(function (m) { return m.id; });
         document.getElementById("amountInput").value = "";
         document.getElementById("descInput").value = "";
         document.getElementById("amountSym").textContent = sym(S.group.currency);
+        document.getElementById("addTitle").textContent = "新增支出";
+        document.getElementById("saveExpense").textContent = "儲存支出";
+        document.getElementById("deleteExpense").style.display = "none";
         renderAddForm();
+      }
+      function openEditExpense(e) {
+        draft.editingId = e.id;
+        draft.category = catLabel(e.category);
+        if (CATEGORIES.indexOf(draft.category) < 0) draft.category = "其他";
+        var payer = expensePayer(e);
+        draft.payerId = payer ? payer.id : (S.me ? S.me.id : (S.members[0] && S.members[0].id));
+        draft.splitIds = expenseSplit(e).map(function (m) { return m.id; });
+        document.getElementById("amountInput").value = e.amount;
+        document.getElementById("descInput").value = e.desc || "";
+        document.getElementById("amountSym").textContent = sym(S.group.currency);
+        document.getElementById("addTitle").textContent = "編輯支出";
+        document.getElementById("saveExpense").textContent = "更新支出";
+        document.getElementById("deleteExpense").style.display = "";
+        renderAddForm();
+        openPage("pageAdd");
       }
 
       function markChipOn(box, btn) {
@@ -1191,31 +1484,54 @@
         if (!draft.splitIds.length) { toast("至少勾選一位分帳對象"); return; }
         var desc = document.getElementById("descInput").value.trim() || draft.category;
         var payer = S.members.filter(function (m) { return String(m.id) === String(draft.payerId); })[0];
-        var action = {
-          type: "add_expense",
-          groupId: S.group.id,
-          desc: desc,
-          amount: amount,
-          currency: S.group.currency,
-          category: draft.category,
-          payer: payer ? payer.id : draft.payerId,
-          splitWith: draft.splitIds.slice()
-        };
-        // 本機先顯示這一筆（TG 內 sendData 後 bot 會回新快照）
         var meIn = S.me && draft.splitIds.some(function (id) { return String(id) === String(S.me.id); });
-        S.expenses.unshift({
-          id: "local-" + Date.now(),
-          date: new Date().toISOString().slice(0, 10),
-          desc: desc,
-          payer: payer ? payer.name : "",
-          amount: amount,
-          myShare: meIn ? Math.round(amount / draft.splitIds.length * 100) / 100 : 0,
-          category: draft.category
+        var fields = {
+          desc: desc, amount: amount, currency: S.group.currency,
+          category: draft.category, payer: payer ? payer.id : draft.payerId,
+          payerId: payer ? payer.id : draft.payerId, splitWith: draft.splitIds.slice()
+        };
+        var local = {
+          desc: desc, payer: payer ? payer.name : "", payerId: fields.payerId,
+          amount: amount, category: draft.category, splitWith: draft.splitIds.slice(),
+          myShare: meIn ? round2(amount / draft.splitIds.length) : 0
+        };
+        if (draft.editingId != null) {
+          var idx = S.expenses.findIndex(function (x) { return String(x.id) === String(draft.editingId); });
+          var old = idx >= 0 ? S.expenses[idx] : null;
+          if (old) applyExpenseEffect(old, -1);
+          local.id = draft.editingId;
+          local.date = old ? old.date : new Date().toISOString().slice(0, 10);
+          if (idx >= 0) S.expenses[idx] = local; else S.expenses.unshift(local);
+          applyExpenseEffect(local, 1);
+          renderHeader(); renderList();
+          closePages();
+          sendAction(Object.assign({ type: "edit_expense", groupId: S.group.id, expenseId: draft.editingId }, fields));
+          if (!inTG) toast("已更新支出（預覽模式）");
+        } else {
+          local.id = uid();
+          local.date = new Date().toISOString().slice(0, 10);
+          S.expenses.unshift(local);
+          applyExpenseEffect(local, 1);
+          renderHeader(); renderList();
+          closePages();
+          sendAction(Object.assign({ type: "add_expense", groupId: S.group.id }, fields));
+          if (!inTG) toast("已加入列表（預覽模式）");
+        }
+      });
+      document.getElementById("deleteExpense").addEventListener("click", function () {
+        if (draft.editingId == null) return;
+        var id = draft.editingId;
+        askConfirm("刪除這筆支出？", "刪除後結餘會重新計算，無法復原。", "刪除支出", function () {
+          var idx = S.expenses.findIndex(function (x) { return String(x.id) === String(id); });
+          if (idx >= 0) {
+            applyExpenseEffect(S.expenses[idx], -1);
+            S.expenses.splice(idx, 1);
+          }
+          renderHeader(); renderList();
+          closePages();
+          sendAction({ type: "delete_expense", groupId: S.group.id, expenseId: id });
+          if (!inTG) toast("已刪除支出（預覽模式）");
         });
-        renderList();
-        closePages();
-        sendAction(action);
-        if (!inTG) toast("已加入列表（預覽模式）");
       });
 
       /* ================= 結算 ================= */
@@ -1251,7 +1567,11 @@
                 date: new Date().toISOString().slice(0, 10),
                 from: memberName(s.from), to: memberName(s.to), amount: s.amount
               });
-              S.settle = S.settle.filter(function (x) { return x !== s; });
+              S.balances.forEach(function (b) {
+                if (b.name === memberName(s.from)) b.amount = round2(b.amount + Number(s.amount));
+                if (b.name === memberName(s.to)) b.amount = round2(b.amount - Number(s.amount));
+              });
+              S.settle = deriveSettle();
               renderList(); renderSettle();
               sendAction({ type: "settle", groupId: S.group.id, from: s.from, to: s.to, amount: s.amount });
               if (!inTG) toast("已標記為已付（預覽模式）");
@@ -1261,16 +1581,67 @@
       }
 
       /* ================= 統計 ================= */
+      var PIE_COLORS = ["#20b24b", "#f59e0b", "#ec4899", "#3b82f6", "#8b5cf6", "#14b8a6", "#f97316", "#06b6d4", "#84cc16", "#ef4b41"];
+      function pieSvg(items, total) {
+        var cx = 100, cy = 100, r = 92;
+        if (items.length === 1) {
+          return '<svg viewBox="0 0 200 200" role="img" aria-label="個人花費圓餅圖"><circle cx="100" cy="100" r="92" fill="' + items[0].color + '"/></svg>';
+        }
+        var angle = -Math.PI / 2, paths = "";
+        items.forEach(function (it) {
+          var sweep = it.value / total * Math.PI * 2;
+          var x1 = cx + r * Math.cos(angle), y1 = cy + r * Math.sin(angle);
+          angle += sweep;
+          var x2 = cx + r * Math.cos(angle), y2 = cy + r * Math.sin(angle);
+          var large = sweep > Math.PI ? 1 : 0;
+          paths += '<path d="M' + cx + " " + cy + " L" + x1.toFixed(2) + " " + y1.toFixed(2) +
+            " A" + r + " " + r + " 0 " + large + " 1 " + x2.toFixed(2) + " " + y2.toFixed(2) +
+            ' Z" fill="' + it.color + '" stroke="var(--bg)" stroke-width="2"/>';
+        });
+        return '<svg viewBox="0 0 200 200" role="img" aria-label="個人花費圓餅圖">' + paths + "</svg>";
+      }
       function renderStats() {
         var totals = {}, sum = 0;
+        var shareBy = {}, paidBy = {};
+        S.members.forEach(function (m) { shareBy[m.name] = 0; paidBy[m.name] = 0; });
         S.expenses.forEach(function (e) {
           var c = catLabel(e.category);
-          totals[c] = (totals[c] || 0) + (Number(e.amount) || 0);
-          sum += Number(e.amount) || 0;
+          var amt = Number(e.amount) || 0;
+          totals[c] = (totals[c] || 0) + amt;
+          sum += amt;
+          var payer = expensePayer(e);
+          var payerName = payer ? payer.name : memberName(e.payer);
+          if (payerName) paidBy[payerName] = (paidBy[payerName] || 0) + amt;
+          var split = expenseSplit(e);
+          if (split.length) split.forEach(function (m) {
+            shareBy[m.name] = (shareBy[m.name] || 0) + amt / split.length;
+          });
         });
         document.getElementById("statTotal").textContent = money(sum);
         document.getElementById("statCap").textContent =
           S.group.name + " 總支出 · 共 " + S.expenses.length + " 筆";
+
+        // 個人花費：每人分攤總額 + 圓餅圖
+        var people = Object.keys(shareBy).map(function (name, i) {
+          return { name: name, value: round2(shareBy[name]), paid: round2(paidBy[name] || 0), color: PIE_COLORS[i % PIE_COLORS.length] };
+        }).sort(function (a, b) { return b.value - a.value; });
+        var shareTotal = people.reduce(function (acc, p) { return acc + p.value; }, 0);
+        var pBox = document.getElementById("personalStats");
+        if (!people.length || shareTotal <= 0) {
+          pBox.innerHTML = '<div class="empty"><span class="big">🥧</span>還沒有支出可以統計</div>';
+        } else {
+          var slices = people.filter(function (p) { return p.value > 0; });
+          pBox.innerHTML = '<div class="pie-wrap">' + pieSvg(slices, shareTotal) + "</div>" +
+            people.map(function (p) {
+              var pct = shareTotal ? Math.round(p.value / shareTotal * 100) : 0;
+              return '<div class="legend-row"><span class="dot" style="background:' + p.color + '"></span>' +
+                '<span class="name">' + esc(p.name) +
+                (S.me && p.name === S.me.name ? "（我）" : "") +
+                '<span class="sub">先付 ' + esc(money(p.paid)) + "</span></span>" +
+                '<span class="amt">' + esc(money(p.value)) + '</span><span class="pct">' + pct + "%</span></div>";
+            }).join("");
+        }
+
         var cats = Object.keys(totals).sort(function (a, b) { return totals[b] - totals[a]; });
         var box = document.getElementById("statBars");
         if (!cats.length) {
@@ -1327,7 +1698,7 @@
       document.getElementById("createGroup").addEventListener("click", function () {
         var name = document.getElementById("newGroupName").value.trim();
         if (!name) { toast("請先輸入群組名稱"); document.getElementById("newGroupName").focus(); return; }
-        S.groups.push({ id: "local-" + Date.now(), name: name, currency: newGroup.currency,
+        S.groups.push({ id: uid(), name: name, currency: newGroup.currency,
           purpose: newGroup.purpose, isCreator: true, memberCount: 1, isLocal: true,
           expenses: [], transfers: [], balances: [], settle: [],
           members: S.me ? [S.me] : [] });
@@ -1339,13 +1710,43 @@
       });
 
       /* ================= 邀請成員 ================= */
+      function currentInviteLink() {
+        return S.inviteLink || (S.group && S.group.inviteLink) || null;
+      }
       function renderMembers() {
+        var link = currentInviteLink();
+        document.getElementById("inviteLinkBox").style.display = link ? "" : "none";
+        document.getElementById("inviteFallback").style.display = link ? "none" : "";
+        if (link) document.getElementById("inviteLinkText").textContent = link;
         document.getElementById("memberList").innerHTML = S.members.map(function (m) {
+          var tgTag = m.username ? "@" + m.username
+            : ((m.telegramId || m.tgId || m.telegram_id) ? "已綁定 TG" : "");
           return '<div class="member-row" style="cursor:default">' + avatarHtml(m.name, true) +
             '<span class="name">' + esc(m.name) +
-            (S.me && String(m.id) === String(S.me.id) ? "（我）" : "") + "</span></div>";
+            (S.me && String(m.id) === String(S.me.id) ? "（我）" : "") +
+            (tgTag ? '<span class="tg-badge">' + esc(tgTag) + "</span>" : "") +
+            "</span></div>";
         }).join("");
       }
+      document.getElementById("copyInvite").addEventListener("click", function () {
+        var link = currentInviteLink();
+        if (!link) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(link).then(function () { toast("已複製邀請連結"); },
+            function () { toast("複製失敗，請長按連結複製"); });
+        } else { toast("請長按連結複製"); }
+      });
+      document.getElementById("shareInvite").addEventListener("click", function () {
+        var link = currentInviteLink();
+        if (!link) return;
+        var text = "加入「" + (S.group.name || "分帳") + "」一起分帳記帳";
+        var shareUrl = "https://t.me/share/url?url=" + encodeURIComponent(link) +
+          "&text=" + encodeURIComponent(text);
+        if (tg && tg.openTelegramLink) {
+          try { tg.openTelegramLink(shareUrl); return; } catch (e) {}
+        }
+        window.open(shareUrl, "_blank");
+      });
       document.getElementById("joinGroup").addEventListener("click", function () {
         // 本機先把自己加進成員列表（TG 內 sendData 後 bot 會回新快照）
         if (S.me && !S.members.some(function (m) { return String(m.id) === String(S.me.id); })) {
@@ -1363,7 +1764,7 @@
         var name = input.value.trim();
         if (!name) { toast("請先輸入成員名字"); input.focus(); return; }
         if (S.members.some(function (m) { return m.name === name; })) { toast("「" + name + "」已經是成員了"); return; }
-        S.members.push({ id: "local-" + Date.now(), name: name });
+        S.members.push({ id: uid(), name: name });
         input.value = "";
         renderMembers();
         sendAction({ type: "add_member", groupId: S.group.id, name: name });
@@ -1382,6 +1783,7 @@
       document.querySelector('[data-open="pageInvite"]').addEventListener("click", renderMembers);
       renderAll();
       showHome();
+      fetchLatestState();
     </script>
   </body>
 </html>
