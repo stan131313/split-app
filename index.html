@@ -145,6 +145,11 @@
       .transfer b { font-weight: 700; }
       .empty { text-align: center; color: var(--muted); padding: 56px 24px; font-size: 15px; line-height: 1.7; }
       .empty .big { font-size: 44px; display: block; margin-bottom: 8px; }
+      .no-snapshot { display: none; text-align: center; padding: 72px 30px 48px; }
+      .no-snapshot.show { display: block; }
+      .no-snapshot .big { font-size: 52px; display: block; margin-bottom: 16px; }
+      .no-snapshot p { margin: 0; font-size: 16.5px; line-height: 1.85; color: var(--text); }
+      .no-snapshot .primary { max-width: 320px; }
 
       /* ---------- 新增按鈕 ---------- */
       .fab {
@@ -341,6 +346,13 @@
         <div class="search-count" id="searchCount"></div>
       </div>
 
+      <!-- 無快照空狀態 -->
+      <section class="no-snapshot" id="noSnapshot">
+        <span class="big" aria-hidden="true">🧾</span>
+        <p>還沒連到帳本，請回 Telegram 私訊分帳小幫手，點『開啟分帳 App』按鈕開啟</p>
+        <button class="primary" id="emptyCreateGroup" type="button">建立新帳本</button>
+      </section>
+
       <!-- 支出列表 -->
       <main class="list" id="list"></main>
     </div>
@@ -465,36 +477,6 @@
       "use strict";
 
       /* ================= 資料 ================= */
-      var DEMO = {
-        group: { id: "demo-korea", name: "韓國", currency: "KRW", purpose: "旅行" },
-        me: { id: 1, name: "XIANG YUAN FAN" },
-        members: [
-          { id: 1, name: "XIANG YUAN FAN" },
-          { id: 2, name: "嘉琳" }
-        ],
-        expenses: [
-          { id: "e1", date: "2026-10-25", desc: "茶", payer: "嘉琳", amount: 5200, myShare: 2600, category: "餐飲" },
-          { id: "e2", date: "2026-10-24", desc: "漢堡", payer: "XIANG YUAN FAN", amount: 5900, myShare: 2950, category: "餐飲" },
-          { id: "e3", date: "2026-10-24", desc: "晚餐", payer: "XIANG YUAN FAN", amount: 32000, myShare: 19000, category: "餐飲" },
-          { id: "e4", date: "2026-10-23", desc: "地鐵", payer: "嘉琳", amount: 3000, myShare: 1500, category: "交通" },
-          { id: "e5", date: "2026-10-23", desc: "住宿", payer: "XIANG YUAN FAN", amount: 80000, myShare: 40000, category: "住宿" }
-        ],
-        transfers: [
-          { date: "2026-10-25", from: "XIANG YUAN FAN", to: "嘉琳", amount: 35850.55 }
-        ],
-        balances: [
-          { name: "XIANG YUAN FAN", amount: 15999.45 },
-          { name: "嘉琳", amount: -15999.45 }
-        ],
-        settle: [
-          { from: "嘉琳", to: "XIANG YUAN FAN", amount: 15999.45 }
-        ],
-        groups: [
-          { id: "demo-korea", name: "韓國", currency: "KRW", purpose: "旅行" },
-          { id: "demo-home", name: "家裡開銷", currency: "TWD", purpose: "家庭" }
-        ]
-      };
-
       function loadSnapshot() {
         try {
           var d = new URLSearchParams(location.search).get("d");
@@ -513,7 +495,13 @@
         }
       }
 
-      var S = loadSnapshot() || DEMO;
+      var snapshot = loadSnapshot();
+      var hasSnapshot = !!snapshot;
+      var S = snapshot || {
+        group: { id: null, name: "分帳小幫手", currency: "TWD", purpose: "" },
+        me: null, members: [], expenses: [], transfers: [],
+        balances: [], settle: [], groups: []
+      };
       S.members = S.members || [];
       S.expenses = S.expenses || [];
       S.transfers = S.transfers || [];
@@ -710,7 +698,7 @@
       }
       function closePages() {
         if (currentPage) { currentPage.classList.remove("open"); currentPage = null; }
-        fabEl.style.display = "";
+        fabEl.style.display = hasSnapshot ? "" : "none";
       }
       document.querySelectorAll("[data-open]").forEach(function (btn) {
         btn.addEventListener("click", function () { openPage(btn.getAttribute("data-open")); });
@@ -971,7 +959,9 @@
       }
       function renderGroups() {
         var box = document.getElementById("groupList");
-        box.innerHTML = S.groups.map(function (g, i) {
+        if (!S.groups.length) {
+          box.innerHTML = '<p class="hint">還沒有帳本，在下方建立第一個。</p>';
+        } else box.innerHTML = S.groups.map(function (g, i) {
           var current = String(g.id) === String(S.group.id);
           return '<button type="button" class="group-row" data-group="' + i + '">' +
             '<span class="gicon">' + purposeIcon(g.purpose) + "</span>" +
@@ -1021,6 +1011,10 @@
         renderGroups();
         openPage("pageGroups");
       });
+      document.getElementById("emptyCreateGroup").addEventListener("click", function () {
+        renderGroups();
+        openPage("pageGroups");
+      });
       document.getElementById("createGroup").addEventListener("click", function () {
         var name = document.getElementById("newGroupName").value.trim();
         if (!name) { toast("請先輸入帳本名稱"); document.getElementById("newGroupName").focus(); return; }
@@ -1061,6 +1055,13 @@
       document.querySelector('[data-open="pageSettle"]').addEventListener("click", renderSettle);
       document.querySelector('[data-open="pageStats"]').addEventListener("click", renderStats);
       document.querySelector('[data-open="pageInvite"]').addEventListener("click", renderMembers);
+      if (!hasSnapshot) {
+        document.querySelector(".cover").style.display = "none";
+        document.querySelector(".actions").style.display = "none";
+        document.getElementById("list").style.display = "none";
+        fabEl.style.display = "none";
+        document.getElementById("noSnapshot").classList.add("show");
+      }
       renderAll();
     </script>
   </body>
