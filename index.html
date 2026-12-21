@@ -672,6 +672,111 @@
       S = normalizeState(S);
       initBalances();
 
+      /* 本機 optimistic 狀態：API 回傳快照若還沒包含剛加入的虛擬成員 /
+         自己 / 剛新增的支出，不可整包覆蓋把它弄不見；快照確認後才清除。
+         快照有同名成員時以快照為準（id 可能不同，會同步修正勾選清單）。 */
+      var pendingMembers = [];
+      var pendingExpenses = [];
+      function sameGroupId(a, b) { return a == null || b == null || String(a) === String(b); }
+      function ensureBalanceRow(name) {
+        if (!name || !S.balances) return;
+        if (!S.balances.some(function (b) { return b.name === name; })) {
+          S.balances.push({ name: name, amount: 0 });
+        }
+      }
+      function addToDraftSplit(id) {
+        if (typeof draft === "undefined" || !draft || !draft.splitIds || !draft.splitIds.length) return;
+        if (!draft.splitIds.some(function (x) { return String(x) === String(id); })) draft.splitIds.push(id);
+      }
+      function syncMemberCount() {
+        if (S.group) S.group.memberCount = S.members.length;
+        (S.groups || []).forEach(function (g) {
+          if (S.group && String(g.id) === String(S.group.id)) g.memberCount = S.members.length;
+        });
+      }
+      function rememberPendingMember(member, groupId) {
+        if (!member || !member.name) return;
+        var gid = groupId != null ? groupId : (S.group && S.group.id);
+        if (!pendingMembers.some(function (p) { return p.name === member.name && sameGroupId(p.groupId, gid); })) {
+          pendingMembers.push({ id: member.id, name: member.name, groupId: gid });
+        }
+      }
+      // 即時把成員加進目前列表（不重複同名），並記住待快照確認
+      function ensureMemberLocal(name, groupId, knownId) {
+        var existing = null;
+        S.members.forEach(function (m) { if (m.name === name) existing = m; });
+        var member = existing || { id: knownId != null ? knownId : uid(), name: name, virtual: knownId == null };
+        if (!existing) S.members.push(member);
+        ensureBalanceRow(member.name);
+        addToDraftSplit(member.id);
+        syncMemberCount();
+        rememberPendingMember(member, groupId);
+        return member;
+      }
+      function expenseSignature(e) {
+        var payer = expensePayer(e);
+        return [e.desc || "", Number(e.amount) || 0, dateKey(e.date),
+          payer ? payer.name : memberName(e.payer)].join("|");
+      }
+      function rememberPendingExpense(local, groupId) {
+        var sig = expenseSignature(local);
+        var baseline = S.expenses.filter(function (e) { return expenseSignature(e) === sig; }).length;
+        pendingExpenses.push({ expense: local, groupId: groupId != null ? groupId : (S.group && S.group.id),
+          signature: sig, baseline: baseline });
+      }
+      function remapDraftIds(idMap) {
+        if (typeof draft === "undefined" || !draft) return;
+        if (draft.payerId != null && idMap[draft.payerId] != null) draft.payerId = idMap[draft.payerId];
+        if (draft.splitIds) {
+          var seen = {};
+          draft.splitIds = draft.splitIds.map(function (id) {
+            return idMap[id] != null ? idMap[id] : id;
+          }).filter(function (id) {
+            if (seen[String(id)]) return false;
+            seen[String(id)] = true;
+            return true;
+          });
+        }
+      }
+      function mergePendingMembers() {
+        var idMap = {};
+        pendingMembers = pendingMembers.filter(function (p) {
+          if (!sameGroupId(p.groupId, S.group && S.group.id)) return true;
+          var found = null;
+          S.members.forEach(function (m) { if (m.name === p.name) found = m; });
+          if (found) {
+            if (String(found.id) !== String(p.id)) idMap[p.id] = found.id;
+            ensureBalanceRow(found.name);
+            addToDraftSplit(found.id);
+            return false;
+          }
+          S.members.push({ id: p.id, name: p.name, virtual: true });
+          ensureBalanceRow(p.name);
+          addToDraftSplit(p.id);
+          return true;
+        });
+        pendingExpenses.forEach(function (p) {
+          var e = p.expense;
+          if (e.payerId != null && idMap[e.payerId] != null) e.payerId = idMap[e.payerId];
+          if (e.splitWith) e.splitWith = e.splitWith.map(function (id) {
+            return idMap[id] != null ? idMap[id] : id;
+          });
+        });
+        remapDraftIds(idMap);
+        syncMemberCount();
+      }
+      function mergePendingExpenses() {
+        pendingExpenses = pendingExpenses.filter(function (p) {
+          if (!sameGroupId(p.groupId, S.group && S.group.id)) return true;
+          var byId = S.expenses.some(function (e) { return String(e.id) === String(p.expense.id); });
+          var matches = S.expenses.filter(function (e) { return expenseSignature(e) === p.signature; }).length;
+          if (byId || matches > p.baseline) return false;
+          S.expenses.unshift(p.expense);
+          applyExpenseEffect(p.expense, 1);
+          return true;
+        });
+      }
+
       /* ================= 工具 ================= */
       var SYMBOLS = { TWD: "NT$", JPY: "¥", KRW: "₩", USD: "$", EUR: "€", THB: "฿", CNY: "¥", HKD: "HK$" };
       function sym(cur) { return SYMBOLS[cur] || (cur ? cur + " " : ""); }
@@ -854,7 +959,9 @@
         var keepGroups = S.groups;
         S = normalizeState(snap);
         if (!S.groups.length && keepGroups) S.groups = keepGroups;
+        mergePendingMembers();
         initBalances();
+        mergePendingExpenses();
         if (actionType === "switch_group") { showDetail(); }
         else if (actionType === "create_group" || actionType === "leave_group" || actionType === "delete_group") { showHome(); }
         else if (detailActive) {
@@ -863,6 +970,7 @@
             if (currentPage.id === "pageSettle") renderSettle();
             else if (currentPage.id === "pageStats") renderStats();
             else if (currentPage.id === "pageInvite") renderMembers();
+            else if (currentPage.id === "pageAdd") renderAddForm();
           }
         } else { renderHome(); }
         return true;
@@ -1133,9 +1241,20 @@
         "linear-gradient(180deg,#c8f0e8,#eefaf3)"
       ];
       function isCreator(g) {
-        if (g.isCreator != null) return !!g.isCreator;
-        var cid = g.creatorId != null ? g.creatorId : (g.ownerId != null ? g.ownerId : g.createdBy);
-        return !!(cid != null && S.me && String(cid) === String(S.me.id));
+        if (!g) return false;
+        var candidates = [g];
+        if (S.group && String(S.group.id) === String(g.id) && S.group !== g) candidates.push(S.group);
+        for (var i = 0; i < candidates.length; i++) {
+          var c = candidates[i];
+          if (c.isCreator) return true;
+          var cid = c.creatorId != null ? c.creatorId : (c.ownerId != null ? c.ownerId : c.createdBy);
+          if (cid != null && S.me && String(cid) === String(S.me.id)) return true;
+        }
+        if (S.group && String(S.group.id) === String(g.id) && S.me) {
+          var meMember = findMember(S.me.id);
+          if (meMember && (meMember.isCreator || meMember.role === "creator" || meMember.role === "owner")) return true;
+        }
+        return false;
       }
       function allGroups() {
         var list = (S.groups || []).slice();
@@ -1242,7 +1361,9 @@
       function openGroupSheet(g) {
         sheetGroup = g;
         document.getElementById("sheetTitle").textContent = g.name || "群組";
-        document.getElementById("sheetDelete").style.display = isCreator(g) ? "" : "none";
+        var creator = isCreator(g);
+        document.getElementById("sheetLeave").style.display = creator ? "none" : "";
+        document.getElementById("sheetDelete").style.display = creator ? "" : "none";
         document.getElementById("sheetMask").classList.add("open");
       }
       function closeSheet() { document.getElementById("sheetMask").classList.remove("open"); }
@@ -1270,6 +1391,8 @@
         if (fn) fn();
       });
       function removeGroupLocally(g) {
+        pendingMembers = pendingMembers.filter(function (p) { return !sameGroupId(p.groupId, g.id); });
+        pendingExpenses = pendingExpenses.filter(function (p) { return !sameGroupId(p.groupId, g.id); });
         S.groups = (S.groups || []).filter(function (x) { return String(x.id) !== String(g.id); });
         if (String(S.group.id) === String(g.id)) {
           var next = S.groups[0];
@@ -1282,6 +1405,7 @@
       document.getElementById("sheetLeave").addEventListener("click", function () {
         var g = sheetGroup; closeSheet();
         if (!g) return;
+        if (isCreator(g)) { toast("建立者不能退出，只能刪除群組"); return; }
         askConfirm("退出「" + g.name + "」？",
           "退出後你將不再是這個群組的成員，也看不到它的帳本。", "退出群組", function () {
             removeGroupLocally(g);
@@ -1292,6 +1416,7 @@
       document.getElementById("sheetDelete").addEventListener("click", function () {
         var g = sheetGroup; closeSheet();
         if (!g) return;
+        if (!isCreator(g)) { toast("只有建立者可以刪除群組"); return; }
         askConfirm("刪除「" + g.name + "」？",
           "整個群組和所有支出紀錄都會被刪除，無法復原。", "刪除群組", function () {
             removeGroupLocally(g);
@@ -1510,6 +1635,7 @@
         } else {
           local.id = uid();
           local.date = new Date().toISOString().slice(0, 10);
+          rememberPendingExpense(local, S.group.id);
           S.expenses.unshift(local);
           applyExpenseEffect(local, 1);
           renderHeader(); renderList();
@@ -1720,7 +1846,8 @@
         if (link) document.getElementById("inviteLinkText").textContent = link;
         document.getElementById("memberList").innerHTML = S.members.map(function (m) {
           var tgTag = m.username ? "@" + m.username
-            : ((m.telegramId || m.tgId || m.telegram_id) ? "已綁定 TG" : "");
+            : ((m.telegramId || m.tgId || m.telegram_id) ? "已綁定 TG"
+            : ((m.virtual || m.isVirtual) ? "虛擬成員" : ""));
           return '<div class="member-row" style="cursor:default">' + avatarHtml(m.name, true) +
             '<span class="name">' + esc(m.name) +
             (S.me && String(m.id) === String(S.me.id) ? "（我）" : "") +
@@ -1748,10 +1875,11 @@
         window.open(shareUrl, "_blank");
       });
       document.getElementById("joinGroup").addEventListener("click", function () {
-        // 本機先把自己加進成員列表（TG 內 sendData 後 bot 會回新快照）
-        if (S.me && !S.members.some(function (m) { return String(m.id) === String(S.me.id); })) {
-          S.members.push({ id: S.me.id, name: S.me.name });
+        // 本機先把自己加進成員列表；API 快照 / fallback sendData 後都不遺失
+        if (S.me) {
+          ensureMemberLocal(S.me.name, S.group.id, S.me.id);
           renderMembers();
+          renderAddForm();
         }
         sendAction({ type: "join_group", groupId: S.group.id });
         if (!inTG) toast("已加入帳本（預覽模式）");
@@ -1764,9 +1892,10 @@
         var name = input.value.trim();
         if (!name) { toast("請先輸入成員名字"); input.focus(); return; }
         if (S.members.some(function (m) { return m.name === name; })) { toast("「" + name + "」已經是成員了"); return; }
-        S.members.push({ id: uid(), name: name });
+        ensureMemberLocal(name, S.group.id);
         input.value = "";
         renderMembers();
+        renderAddForm();
         sendAction({ type: "add_member", groupId: S.group.id, name: name });
         if (!inTG) toast("已加入成員「" + name + "」（預覽模式）");
       });
