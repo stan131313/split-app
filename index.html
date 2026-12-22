@@ -1212,7 +1212,8 @@
           var apiUrl = new URL(apiParam);
           var apiHost = apiUrl.hostname.toLowerCase();
           var tunnelHost = /\.serveousercontent\.com$/.test(apiHost) ||
-            /\.trycloudflare\.com$/.test(apiHost);
+            /\.trycloudflare\.com$/.test(apiHost) ||
+            /\.app\.lhr\.life$/.test(apiHost);
           if (apiUrl.protocol === "https:" && tunnelHost &&
               !apiUrl.username && !apiUrl.password &&
               (!apiUrl.port || apiUrl.port === "443") &&
