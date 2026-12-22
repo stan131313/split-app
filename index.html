@@ -1205,23 +1205,24 @@
       // 安全：api 參數只接受自家 tunnel 供應商的 https 網址
       // （serveo / cloudflared quick tunnel），其他任意網址一律忽略，
       // 避免偽造連結把 session / initData 送到陌生主機。
-      var apiBase = "";
-      try {
-        var apiParam = new URLSearchParams(location.search).get("api") || "";
-        if (apiParam) {
-          var apiUrl = new URL(apiParam);
-          var apiHost = apiUrl.hostname.toLowerCase();
-          var tunnelHost = /\.serveousercontent\.com$/.test(apiHost) ||
-            /\.trycloudflare\.com$/.test(apiHost) ||
-            /\.app\.lhr\.life$/.test(apiHost);
-          if (apiUrl.protocol === "https:" && tunnelHost &&
-              !apiUrl.username && !apiUrl.password &&
-              (!apiUrl.port || apiUrl.port === "443") &&
-              (apiUrl.pathname === "/" || apiUrl.pathname === "")) {
-            apiBase = apiUrl.origin;
-          }
-        }
-      } catch (e) { apiBase = ""; }
+      function validTunnelBase(param) {
+        try {
+          if (!param) return "";
+          var u = new URL(param);
+          var h = u.hostname.toLowerCase();
+          var tunnelHost = /\.serveousercontent\.com$/.test(h) ||
+            /\.trycloudflare\.com$/.test(h) ||
+            /\.app\.lhr\.life$/.test(h);
+          if (u.protocol === "https:" && tunnelHost && !u.username && !u.password &&
+              (!u.port || u.port === "443") &&
+              (u.pathname === "/" || u.pathname === "")) return u.origin;
+        } catch (e) {}
+        return "";
+      }
+      var _qs = new URLSearchParams(location.search);
+      var apiBase = validTunnelBase(_qs.get("api") || "");
+      var apiBase2 = validTunnelBase(_qs.get("api2") || "");
+      if (!apiBase && apiBase2) { apiBase = apiBase2; apiBase2 = ""; }
       function apiPost(path, body) {
         // 跨網域 tunnel（api 參數指定）只送 bot 發的 session，不送
         // Telegram initData：偽造連結不知道使用者的 session，
@@ -1229,18 +1230,32 @@
         if (apiBase) {
           body = Object.assign({}, body, { initData: "" });
         }
-        var ctrl = ("AbortController" in window) ? new AbortController() : null;
-        var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 9000) : null;
-        return fetch(apiBase + path, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-          signal: ctrl ? ctrl.signal : undefined
-        }).then(function (res) {
-          if (timer) clearTimeout(timer);
-          if (!res.ok) throw new Error("HTTP " + res.status);
-          return res.json();
-        }, function (err) { if (timer) clearTimeout(timer); throw err; });
+        // 雙 tunnel：主 api 連不上/502（domain 輪換或供應商故障）自動切 api2
+        var bases = apiBase2 && apiBase2 !== apiBase ? [apiBase, apiBase2] : [apiBase];
+        function attempt(i) {
+          var ctrl = ("AbortController" in window) ? new AbortController() : null;
+          var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 9000) : null;
+          return fetch(bases[i] + path, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+            signal: ctrl ? ctrl.signal : undefined
+          }).then(function (res) {
+            if (timer) clearTimeout(timer);
+            if (!res.ok) {
+              var err = new Error("HTTP " + res.status);
+              err.status = res.status;
+              throw err;
+            }
+            return res.json();
+          }, function (err) { if (timer) clearTimeout(timer); throw err; })
+          .catch(function (err) {
+            var retryable = !err.status || err.status >= 500;
+            if (retryable && i + 1 < bases.length) return attempt(i + 1);
+            throw err;
+          });
+        }
+        return attempt(0);
       }
       var ACTION_TOAST = {
         add_expense: "已新增支出", edit_expense: "已更新支出", delete_expense: "已刪除支出",
