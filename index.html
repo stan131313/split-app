@@ -436,6 +436,34 @@
       .share-row .copy-btn { background: var(--green); color: #fff; }
       .share-row .share-btn { background: #229ed9; color: #fff; }
       .tg-badge { font-size: 12px; color: #229ed9; font-weight: 700; margin-left: 7px; }
+      /* 不均分 / 多幣別 */
+      .segmented { display: flex; background: var(--datebar); border-radius: 14px; padding: 4px; gap: 4px; }
+      .segmented button { flex: 1; padding: 11px 8px; border-radius: 11px; font-size: 16px; font-weight: 700; color: var(--muted); min-height: 46px; }
+      .segmented button.on { background: var(--green); color: #fff; box-shadow: var(--shadow); }
+      .custom-head { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 4px; font-size: 14px; font-weight: 700; color: var(--muted); }
+      .custom-head button { color: var(--green-dark); font-weight: 800; font-size: 14.5px; padding: 8px 4px; min-height: 40px; }
+      .custom-row { cursor: default; }
+      .share-input-wrap { display: flex; align-items: center; gap: 5px; flex: none; }
+      .share-input-wrap .sym-sm { color: var(--green-dark); font-weight: 800; font-size: 15px; }
+      .share-input { width: 104px; max-width: 32vw; padding: 10px 12px; font-size: 17px; font-weight: 700; text-align: right; border: 1.5px solid var(--line); border-radius: 12px; background: var(--surface); outline: none; }
+      .share-input:focus { border-color: var(--green); }
+      .alloc-summary { margin-top: 16px; padding: 14px 16px; border-radius: 14px; font-size: 15.5px; font-weight: 700; line-height: 1.65; background: #fff4e0; color: #8a5a00; }
+      .alloc-summary.ok { background: var(--transfer-bg); color: var(--green-dark); }
+      @media (prefers-color-scheme: dark) { .alloc-summary { background: #33270e; color: #f5c86b; } .alloc-summary.ok { color: #7ee2a0; } }
+      .primary[disabled] { opacity: .45; box-shadow: none; }
+      .expense .split-detail { font-size: 13px; color: var(--muted); margin-top: 3px; line-height: 1.55; overflow-wrap: anywhere; }
+      .expense .main { min-width: 0; }
+      .cur-head { font-size: 15px; font-weight: 800; margin: 26px 0 2px; }
+      .cur-head:first-child { margin-top: 4px; }
+      .currency-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; }
+      @media (max-width: 340px) { .currency-cards { grid-template-columns: 1fr; } }
+      .currency-card { border: 1.5px solid var(--line); border-radius: 16px; padding: 15px 16px; background: var(--surface); }
+      .currency-card.twd { border-color: var(--green); background: var(--green-soft); }
+      .currency-card .cc-label { font-size: 14px; font-weight: 800; color: var(--muted); }
+      .currency-card.twd .cc-label { color: var(--green-dark); }
+      .currency-card .cc-total { font-size: 24px; font-weight: 800; margin-top: 5px; overflow-wrap: anywhere; }
+      .currency-card .cc-sub { font-size: 13.5px; color: var(--muted); margin-top: 5px; line-height: 1.6; }
+      .currency-card .cc-sub b { color: var(--text); }
     </style>
   </head>
   <body>
@@ -535,6 +563,9 @@
         </div>
         <div class="per-person" id="perPerson"></div>
 
+        <div class="field-label">幣別</div>
+        <div class="chips" id="expenseCurrencyChips"></div>
+
         <div class="field-label">說明</div>
         <input class="text-input" id="descInput" type="text" placeholder="例如：晚餐、計程車、住宿" autocomplete="off" />
 
@@ -544,8 +575,22 @@
         <div class="field-label">誰先付</div>
         <div class="chips" id="payerChips"></div>
 
-        <div class="field-label">分給誰（點選勾選）</div>
-        <div id="splitList"></div>
+        <div class="field-label">分帳方式</div>
+        <div class="segmented" id="splitModeToggle" role="group" aria-label="分帳方式">
+          <button type="button" data-mode="equal">均分</button>
+          <button type="button" data-mode="custom">自訂金額</button>
+        </div>
+
+        <div id="equalSplitBox">
+          <div class="field-label">分給誰（點選勾選）</div>
+          <div id="splitList"></div>
+        </div>
+
+        <div id="customSplitBox" style="display:none">
+          <div class="custom-head"><span>每人分攤金額（不均分）</span><button type="button" id="fillEqualBtn">平均填入</button></div>
+          <div id="customSplitList"></div>
+          <div class="alloc-summary" id="allocSummary" role="status"></div>
+        </div>
 
         <button class="primary" id="saveExpense" type="button">儲存支出</button>
         <button class="delete-btn" id="deleteExpense" type="button" style="display:none">刪除這筆支出</button>
@@ -577,6 +622,7 @@
           <div class="num" id="statTotal">—</div>
           <div class="cap" id="statCap">總支出</div>
         </div>
+        <div class="currency-cards" id="currencyCards"></div>
         <div class="field-label" style="margin-top:30px">個人花費（每人分攤）</div>
         <div id="personalStats"></div>
         <div class="field-label" style="margin-top:30px">分類統計</div>
@@ -667,7 +713,7 @@
       </div>
     </div>
 
-    <div class="sync-banner" id="syncBanner" role="alert">連線中斷，請回 bot 傳 /start 重新開啟</div>
+    <div class="sync-banner" id="syncBanner" role="alert">連線中斷，自動重試中；若持續中斷，請回 bot 傳 /start 重新開啟</div>
     <div class="toast" id="toast"></div>
 
     <script>
@@ -732,9 +778,17 @@
       var pendingExpenses = [];
       function sameGroupId(a, b) { return a == null || b == null || String(a) === String(b); }
       function ensureBalanceRow(name) {
-        if (!name || !S.balances) return;
-        if (!S.balances.some(function (b) { return b.name === name; })) {
+        if (!name) return;
+        if (S.balances && !S.balances.some(function (b) { return b.name === name; })) {
           S.balances.push({ name: name, amount: 0 });
+        }
+        if (S.balancesByCurrency) {
+          Object.keys(S.balancesByCurrency).forEach(function (cur) {
+            var rows = S.balancesByCurrency[cur];
+            if (!rows.some(function (b) { return b.name === name; })) {
+              rows.push({ name: name, amount: 0 });
+            }
+          });
         }
       }
       function addToDraftSplit(id) {
@@ -769,7 +823,8 @@
       function expenseSignature(e) {
         var payer = expensePayer(e);
         return [e.desc || "", Number(e.amount) || 0, dateKey(e.date),
-          payer ? payer.name : memberName(e.payer)].join("|");
+          payer ? payer.name : memberName(e.payer), e.currency || "",
+          e.shares ? JSON.stringify(e.shares) : ""].join("|");
       }
       function rememberPendingExpense(local, groupId) {
         var sig = expenseSignature(local);
@@ -780,6 +835,13 @@
       function remapDraftIds(idMap) {
         if (typeof draft === "undefined" || !draft) return;
         if (draft.payerId != null && idMap[draft.payerId] != null) draft.payerId = idMap[draft.payerId];
+        if (draft.shares) {
+          var remappedShares = {};
+          Object.keys(draft.shares).forEach(function (k) {
+            remappedShares[idMap[k] != null ? idMap[k] : k] = draft.shares[k];
+          });
+          draft.shares = remappedShares;
+        }
         if (draft.splitIds) {
           var seen = {};
           draft.splitIds = draft.splitIds.map(function (id) {
@@ -814,6 +876,13 @@
           if (e.splitWith) e.splitWith = e.splitWith.map(function (id) {
             return idMap[id] != null ? idMap[id] : id;
           });
+          if (e.shares && !Array.isArray(e.shares)) {
+            var remapped = {};
+            Object.keys(e.shares).forEach(function (k) {
+              remapped[idMap[k] != null ? idMap[k] : k] = e.shares[k];
+            });
+            e.shares = remapped;
+          }
         });
         remapDraftIds(idMap);
         syncMemberCount();
@@ -832,6 +901,8 @@
 
       /* ================= 工具 ================= */
       var SYMBOLS = { TWD: "NT$", JPY: "¥", KRW: "₩", USD: "$", EUR: "€", THB: "฿", CNY: "¥", HKD: "HK$" };
+      var CUR_LABELS = { TWD: "台幣", JPY: "日幣", KRW: "韓幣", USD: "美金", EUR: "歐元", THB: "泰銖", CNY: "人民幣", HKD: "港幣" };
+      function curLabel(cur) { return (CUR_LABELS[cur] || cur || "") + (cur ? " " + cur : ""); }
       function sym(cur) { return SYMBOLS[cur] || (cur ? cur + " " : ""); }
       function fmt(n) {
         var v = Math.round((Number(n) || 0) * 100) / 100;
@@ -903,35 +974,97 @@
         }
         return S.members.slice();
       }
-      function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
-      // 由支出+轉帳算每人結餘：正=應收（別人欠他）、負=應付
-      function computeBalances() {
-        var map = {}, order = [];
-        function add(name, amt) {
-          if (!name) return;
-          if (!(name in map)) { map[name] = 0; order.push(name); }
-          map[name] += amt;
+      function expenseCurrency(e) { return (e && e.currency) || S.group.currency || "TWD"; }
+      function hasCustomShares(e) {
+        if (!e || !e.shares) return false;
+        if (Array.isArray(e.shares)) return e.shares.length > 0;
+        return Object.keys(e.shares).some(function (k) { return Number(e.shares[k]) > 0; });
+      }
+      // 每人分攤：自訂金額 shares:{memberId:amount}（也容忍陣列格式），
+      // 沒有 shares 就用 splitWith 均分。
+      function expenseShares(e) {
+        var out = [];
+        if (hasCustomShares(e)) {
+          if (Array.isArray(e.shares)) {
+            e.shares.forEach(function (sh) {
+              var m = findMember(sh.memberId != null ? sh.memberId : (sh.id != null ? sh.id : sh.name));
+              var amt = Number(sh.amount != null ? sh.amount : sh.value) || 0;
+              if (m && amt > 0) out.push({ member: m, amount: round2(amt) });
+            });
+          } else {
+            Object.keys(e.shares).forEach(function (k) {
+              var m = findMember(k);
+              var amt = Number(e.shares[k]) || 0;
+              if (m && amt > 0) out.push({ member: m, amount: round2(amt) });
+            });
+          }
+          if (out.length) return out;
         }
-        S.members.forEach(function (m) { add(m.name, 0); });
+        var split = expenseSplit(e);
+        var total = Number(e.amount) || 0;
+        return split.map(function (m) {
+          return { member: m, amount: split.length ? total / split.length : 0 };
+        });
+      }
+      function myShareOf(e) {
+        if (!hasCustomShares(e) && !(e.splitWith && e.splitWith.length)) {
+          return Number(e.myShare) || 0;
+        }
+        if (!S.me) return Number(e.myShare) || 0;
+        var found = expenseShares(e).filter(function (sh) {
+          return String(sh.member.id) === String(S.me.id);
+        })[0];
+        return found ? round2(found.amount) : 0;
+      }
+      function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+      // 依幣別分開算結餘：台幣和外幣不混算、不換算。
+      // 正=應收（別人欠他）、負=應付。
+      function computeBalancesByCurrency() {
+        var by = {};
+        function bucket(cur) {
+          if (!by[cur]) {
+            by[cur] = { map: {}, order: [] };
+            S.members.forEach(function (m) { add(cur, m.name, 0); });
+          }
+          return by[cur];
+        }
+        function add(cur, name, amt) {
+          if (!name) return;
+          var b = bucket(cur);
+          if (!(name in b.map)) { b.map[name] = 0; b.order.push(name); }
+          b.map[name] += amt;
+        }
         S.expenses.forEach(function (e) {
+          var cur = expenseCurrency(e);
           var amt = Number(e.amount) || 0;
           var payer = expensePayer(e);
-          add(payer ? payer.name : memberName(e.payer), amt);
-          var split = expenseSplit(e);
-          if (split.length) split.forEach(function (m) { add(m.name, -amt / split.length); });
+          add(cur, payer ? payer.name : memberName(e.payer), amt);
+          expenseShares(e).forEach(function (sh) { add(cur, sh.member.name, -sh.amount); });
         });
         S.transfers.forEach(function (t) {
+          var cur = t.currency || S.group.currency || "TWD";
           var amt = Number(t.amount) || 0;
           var from = findMember(t.from), to = findMember(t.to);
-          add(from ? from.name : memberName(t.from), amt);
-          add(to ? to.name : memberName(t.to), -amt);
+          add(cur, from ? from.name : memberName(t.from), amt);
+          add(cur, to ? to.name : memberName(t.to), -amt);
         });
-        return order.map(function (name) { return { name: name, amount: round2(map[name]) }; });
+        var out = {};
+        Object.keys(by).forEach(function (cur) {
+          out[cur] = by[cur].order.map(function (name) {
+            return { name: name, amount: round2(by[cur].map[name]) };
+          });
+        });
+        return out;
+      }
+      function computeBalances() {
+        var by = computeBalancesByCurrency();
+        return by[S.group.currency] || by[Object.keys(by)[0]] ||
+          S.members.map(function (m) { return { name: m.name, amount: 0 }; });
       }
       // 最少轉帳次數：欠最多的人先付給應收最多的人
-      function deriveSettle() {
+      function deriveSettle(balances) {
         var debtors = [], creditors = [];
-        (S.balances || []).forEach(function (b) {
+        (balances || S.balances || []).forEach(function (b) {
           var amt = round2(b.amount);
           if (amt < -0.005) debtors.push({ name: b.name, amt: -amt });
           else if (amt > 0.005) creditors.push({ name: b.name, amt: amt });
@@ -949,32 +1082,67 @@
         }
         return out;
       }
+      function syncLegacyBalances() {
+        var by = S.balancesByCurrency || {};
+        var cur = S.group.currency;
+        if (!by[cur]) cur = Object.keys(by)[0];
+        S.balances = (cur && by[cur]) || S.members.map(function (m) { return { name: m.name, amount: 0 }; });
+        S.settle = (cur && S.settleByCurrency && S.settleByCurrency[cur]) || deriveSettle(S.balances);
+      }
+      function refreshDerivedBalances() {
+        S.balancesByCurrency = computeBalancesByCurrency();
+        S.settleByCurrency = {};
+        Object.keys(S.balancesByCurrency).forEach(function (cur) {
+          S.settleByCurrency[cur] = deriveSettle(S.balancesByCurrency[cur]);
+        });
+        syncLegacyBalances();
+      }
       function initBalances() {
         var hasBal = (S.balances || []).some(function (b) { return Math.abs(Number(b.amount) || 0) > 0.005; });
-        if (!hasBal && (S.expenses.length || S.transfers.length)) {
-          // 快照沒給結餘（或全為 0）但有支出：自己算，不要顯示空白
-          S.balances = computeBalances();
+        var needsLocal = S.expenses.some(function (e) {
+          return hasCustomShares(e) || expenseCurrency(e) !== S.group.currency;
+        }) || S.transfers.some(function (t) {
+          return (t.currency || S.group.currency) !== S.group.currency;
+        });
+        if (needsLocal || (!hasBal && (S.expenses.length || S.transfers.length))) {
+          // 有不均分或多幣別時自己依幣別算，不用快照的單一結餘
+          refreshDerivedBalances();
+        } else {
+          S.balancesByCurrency = {};
+          S.balancesByCurrency[S.group.currency || "TWD"] = S.balances;
+          S.settle = deriveSettle(S.balances);
+          S.settleByCurrency = {};
+          S.settleByCurrency[S.group.currency || "TWD"] = S.settle;
         }
-        S.settle = deriveSettle();
       }
-      // 本機新增/編輯/刪除支出時，即時調整結餘
+      // 本機新增/編輯/刪除支出時，即時調整該幣別的結餘
       function applyExpenseEffect(e, sign) {
-        if (!S.balances || !S.balances.length) {
-          S.balances = S.members.map(function (m) { return { name: m.name, amount: 0 }; });
+        if (!S.balancesByCurrency) {
+          S.balancesByCurrency = {};
+          S.balancesByCurrency[S.group.currency || "TWD"] =
+            (S.balances && S.balances.length) ? S.balances
+              : S.members.map(function (m) { return { name: m.name, amount: 0 }; });
+          S.settleByCurrency = {};
         }
+        var cur = expenseCurrency(e);
+        if (!S.balancesByCurrency[cur]) {
+          S.balancesByCurrency[cur] = S.members.map(function (m) { return { name: m.name, amount: 0 }; });
+        }
+        var rows = S.balancesByCurrency[cur];
         var map = {};
-        S.balances.forEach(function (b) { map[b.name] = b; });
+        rows.forEach(function (b) { map[b.name] = b; });
         function add(name, amt) {
           if (!name) return;
-          if (!map[name]) { map[name] = { name: name, amount: 0 }; S.balances.push(map[name]); }
+          if (!map[name]) { map[name] = { name: name, amount: 0 }; rows.push(map[name]); }
           map[name].amount = round2(map[name].amount + amt);
         }
         var amt = (Number(e.amount) || 0) * sign;
         var payer = expensePayer(e);
         add(payer ? payer.name : memberName(e.payer), amt);
-        var split = expenseSplit(e);
-        if (split.length) split.forEach(function (m) { add(m.name, -amt / split.length); });
-        S.settle = deriveSettle();
+        expenseShares(e).forEach(function (sh) { add(sh.member.name, -sh.amount * sign); });
+        if (!S.settleByCurrency) S.settleByCurrency = {};
+        S.settleByCurrency[cur] = deriveSettle(rows);
+        syncLegacyBalances();
       }
 
       function uid() { return "local-" + Date.now() + "-" + Math.floor(Math.random() * 1e9); }
@@ -1078,11 +1246,40 @@
         join_group: "已加入帳本", add_member: "已加入成員", create_group: "已建立群組",
         leave_group: "已退出群組", delete_group: "已刪除群組", settle: "已標記為已付"
       };
+      /* 同步失敗先自動重試（2/5/10 秒），連續失敗 3 次才顯示紅色提示，
+         成功自動消失，不要一失敗就跳。 */
+      var syncInFlight = false, syncQueuedManual = false, lastSyncAt = 0;
+      var syncFailCount = 0, syncRetryTimer = null;
+      var SYNC_RETRY_DELAYS = [2000, 5000, 10000];
+      function noteSyncSuccess() {
+        syncFailCount = 0;
+        if (syncRetryTimer) { clearTimeout(syncRetryTimer); syncRetryTimer = null; }
+        setSyncBanner(false);
+        setRefreshSpinning(false);
+      }
+      function scheduleSyncRetry() {
+        if (syncRetryTimer) clearTimeout(syncRetryTimer);
+        var delay = syncFailCount <= SYNC_RETRY_DELAYS.length
+          ? SYNC_RETRY_DELAYS[syncFailCount - 1] : 15000;
+        setRefreshSpinning(true);
+        syncRetryTimer = setTimeout(function () {
+          syncRetryTimer = null;
+          if (document.visibilityState !== "visible") { scheduleSyncRetry(); return; }
+          fetchLatestState(false, { retry: true });
+        }, delay);
+      }
+      function noteSyncFailure(manual) {
+        syncFailCount++;
+        if (syncFailCount >= 3) setSyncBanner(true);
+        else if (manual) toast("連線不穩，正在自動重試…");
+        scheduleSyncRetry();
+      }
       function sendAction(action) {
         // 有 initData 或 session 就走後端 API 同步（外面 Open 按鈕開也能同步），失敗才 fallback sendData。
         // 跨網域 tunnel 必須有 bot 發的 session 才呼叫 API（見 apiPost 說明）。
         if (apiBase ? sessionToken : (initData || sessionToken)) {
           apiPost("/api/action", { initData: initData, session: sessionToken, action: action }).then(function (data) {
+            noteSyncSuccess();
             if (applySnapshot(data, action.type)) {
               if (ACTION_TOAST[action.type]) toast(ACTION_TOAST[action.type]);
             } else if (ACTION_TOAST[action.type]) {
@@ -1104,7 +1301,6 @@
       /* ---------- 同步：開啟 / 回前景 / 每 15 秒 / 手動重新整理 ----------
          別人加入、記帳後，本機畫面靠這裡拉最新快照更新，
          不必回 bot 重新 /start。編輯中的表單不被覆蓋（見 applySnapshot）。 */
-      var syncInFlight = false, syncQueuedManual = false, lastSyncAt = 0;
       function canSync() {
         return apiBase ? !!sessionToken : !!(initData || sessionToken);
       }
@@ -1115,7 +1311,8 @@
         var btn = document.getElementById("refreshBtn");
         if (btn) btn.classList.toggle("spinning", !!on);
       }
-      function fetchLatestState(manual) {
+      function fetchLatestState(manual, opts) {
+        opts = opts || {};
         if (!canSync()) {
           // 連結帶了後端位址卻沒有 session：憑證已失效，要回 bot 重開。
           // 完全沒有後端資訊是預覽模式，不顯示連線中斷。
@@ -1124,25 +1321,27 @@
           return;
         }
         if (syncInFlight) { if (manual) syncQueuedManual = true; return; }
-        // 自動觸發（回前景、切頁）太頻繁時略過；手動與 15 秒輪詢不受影響
-        if (!manual && Date.now() - lastSyncAt < 4000) return;
+        // 已排自動重試時，一般觸發（輪詢/回前景）不要插隊打亂重試節奏；
+        // 手動重新整理則取消等待、立刻試。
+        if (syncRetryTimer && !manual && !opts.retry) return;
+        if (manual && syncRetryTimer) { clearTimeout(syncRetryTimer); syncRetryTimer = null; }
+        // 自動觸發太頻繁時略過；手動與自動重試不受 4 秒節流影響
+        if (!manual && !opts.retry && Date.now() - lastSyncAt < 4000) return;
         syncInFlight = true;
         lastSyncAt = Date.now();
         setRefreshSpinning(true);
         apiPost("/api/state", { initData: initData, session: sessionToken }).then(function (data) {
           syncInFlight = false;
-          setRefreshSpinning(false);
           if (applySnapshot(data, null, { isSync: true })) {
-            setSyncBanner(false);
+            noteSyncSuccess();
             if (manual) toast("已同步最新資料");
           } else {
-            setSyncBanner(true);
+            noteSyncFailure(manual);
           }
           if (syncQueuedManual) { syncQueuedManual = false; fetchLatestState(true); }
         }).catch(function () {
           syncInFlight = false;
-          setRefreshSpinning(false);
-          setSyncBanner(true);
+          noteSyncFailure(manual);
           if (syncQueuedManual) { syncQueuedManual = false; fetchLatestState(true); }
         });
       }
@@ -1227,7 +1426,9 @@
         var q = searchQuery.trim().toLowerCase();
         function matchExpense(e) {
           if (!q) return true;
-          return [e.desc, memberName(e.payer), catLabel(e.category)].join(" ").toLowerCase().indexOf(q) >= 0;
+          return [e.desc, memberName(e.payer), catLabel(e.category), expenseCurrency(e),
+            expenseShares(e).map(function (sh) { return sh.member.name; }).join(" ")
+          ].join(" ").toLowerCase().indexOf(q) >= 0;
         }
         function matchTransfer(t) {
           if (!q) return true;
@@ -1259,24 +1460,27 @@
               var from = memberName(t.from), to = memberName(t.to);
               html += '<div class="transfer">' + avatarHtml(from, true) +
                 "<div><b>" + esc(from) + "</b> 已經付給 <b>" + esc(to) + "</b> " +
-                esc(money(t.amount)) + "</div></div>";
+                esc(money(t.amount, t.currency || S.group.currency)) + " " +
+                esc(t.currency || S.group.currency) + "</div></div>";
             });
             byDate[k].expenses.forEach(function (e) {
-              var share;
-              if (e.splitWith && e.splitWith.length) {
-                var split = expenseSplit(e);
-                var meIn = S.me && split.some(function (m) { return String(m.id) === String(S.me.id); });
-                share = meIn && split.length ? round2((Number(e.amount) || 0) / split.length) : 0;
-              } else {
-                share = Number(e.myShare) || 0;
-              }
+              var cur = expenseCurrency(e);
+              var share = myShareOf(e);
               var payer = expensePayer(e);
+              var detail = (!hasCustomShares(e) && !(e.splitWith && e.splitWith.length)) ? "" :
+                expenseShares(e).map(function (sh) {
+                  return esc(sh.member.name) + " " + esc(money(round2(sh.amount), cur));
+                }).join("・");
               html += '<div class="expense" role="button" tabindex="0" data-expense="' + S.expenses.indexOf(e) + '" aria-label="編輯支出">' +
                 '<div class="cat">' + catIcon(e.category) + "</div>" +
                 '<div class="main"><div class="desc">' + esc(e.desc || catLabel(e.category)) + "</div>" +
-                '<div class="sub">' + esc(payer ? payer.name : memberName(e.payer)) + " 先付 " + esc(money(e.amount)) + "</div></div>" +
+                '<div class="sub">' + esc(payer ? payer.name : memberName(e.payer)) + " 先付 " +
+                esc(money(e.amount, cur)) + " " + esc(cur) +
+                (hasCustomShares(e) ? "・自訂分攤" : "") + "</div>" +
+                (detail ? '<div class="split-detail">' + detail + "</div>" : "") +
+                "</div>" +
                 '<div class="share' + (share ? "" : " zero") + '">' +
-                (share ? esc(money(share)) : "—") + "</div></div>";
+                (share ? esc(money(share, cur)) : "—") + "</div></div>";
             });
           });
           list.innerHTML = html;
@@ -1622,15 +1826,20 @@
           var s = String(v == null ? "" : v);
           return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
         }
-        var rows = [["日期", "說明", "分類", "付款人", "金額", "幣別", "我的分攤"]];
+        var rows = [["日期", "說明", "分類", "付款人", "金額", "幣別", "我的分攤", "分攤明細"]];
         S.expenses.slice().sort(function (a, b) { return dateKey(a.date) < dateKey(b.date) ? -1 : 1; })
           .forEach(function (e) {
-            rows.push([dateKey(e.date), e.desc || "", catLabel(e.category), memberName(e.payer),
-              e.amount, S.group.currency, e.myShare == null ? "" : e.myShare]);
+            var payer = expensePayer(e);
+            rows.push([dateKey(e.date), e.desc || "", catLabel(e.category),
+              payer ? payer.name : memberName(e.payer),
+              e.amount, expenseCurrency(e), myShareOf(e),
+              expenseShares(e).map(function (sh) {
+                return sh.member.name + " " + round2(sh.amount);
+              }).join("；")]);
           });
         S.transfers.forEach(function (t) {
           rows.push([dateKey(t.date), memberName(t.from) + " 付給 " + memberName(t.to), "轉帳",
-            memberName(t.from), t.amount, S.group.currency, ""]);
+            memberName(t.from), t.amount, t.currency || S.group.currency, "", ""]);
         });
         var csv = "﻿" + rows.map(function (r) { return r.map(cell).join(","); }).join("\r\n");
         var blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
@@ -1645,16 +1854,21 @@
 
       /* ================= 新增支出 ================= */
       var CATEGORIES = ["餐飲", "交通", "住宿", "購物", "娛樂", "其他"];
-      var draft = { category: "餐飲", payerId: null, splitIds: [], editingId: null };
+      var EXPENSE_CURRENCIES = ["TWD", "JPY", "KRW", "USD", "EUR", "THB"];
+      var draft = { category: "餐飲", payerId: null, splitIds: [], editingId: null,
+        splitMode: "equal", currency: null, shares: {} };
 
       function resetDraft() {
         draft.category = "餐飲";
         draft.editingId = null;
+        draft.splitMode = "equal";
+        draft.currency = S.group.currency || "TWD";
+        draft.shares = {};
         draft.payerId = S.me ? S.me.id : (S.members[0] && S.members[0].id);
         draft.splitIds = S.members.map(function (m) { return m.id; });
         document.getElementById("amountInput").value = "";
         document.getElementById("descInput").value = "";
-        document.getElementById("amountSym").textContent = sym(S.group.currency);
+        document.getElementById("amountSym").textContent = sym(draft.currency);
         document.getElementById("addTitle").textContent = "新增支出";
         document.getElementById("saveExpense").textContent = "儲存支出";
         document.getElementById("deleteExpense").style.display = "none";
@@ -1667,9 +1881,18 @@
         var payer = expensePayer(e);
         draft.payerId = payer ? payer.id : (S.me ? S.me.id : (S.members[0] && S.members[0].id));
         draft.splitIds = expenseSplit(e).map(function (m) { return m.id; });
+        draft.currency = expenseCurrency(e);
+        draft.splitMode = hasCustomShares(e) ? "custom" : "equal";
+        draft.shares = {};
+        if (draft.splitMode === "custom") {
+          expenseShares(e).forEach(function (sh) { draft.shares[sh.member.id] = round2(sh.amount); });
+          draft.splitIds = Object.keys(draft.shares).map(function (k) {
+            var m = findMember(k); return m ? m.id : k;
+          });
+        }
         document.getElementById("amountInput").value = e.amount;
         document.getElementById("descInput").value = e.desc || "";
-        document.getElementById("amountSym").textContent = sym(S.group.currency);
+        document.getElementById("amountSym").textContent = sym(draft.currency);
         document.getElementById("addTitle").textContent = "編輯支出";
         document.getElementById("saveExpense").textContent = "更新支出";
         document.getElementById("deleteExpense").style.display = "";
@@ -1682,19 +1905,113 @@
         if (prev) prev.classList.remove("on");
         btn.classList.add("on");
       }
+      function draftAmount() {
+        return parseFloat(document.getElementById("amountInput").value) || 0;
+      }
+      function allocatedTotal() {
+        return round2(Object.keys(draft.shares).reduce(function (acc, k) {
+          return acc + (parseFloat(draft.shares[k]) || 0);
+        }, 0));
+      }
+      // 自訂金額：即時顯示已分配 / 總額 / 還差多少，總和等於總額才能送出
+      function updateAllocSummary() {
+        var total = round2(draftAmount());
+        var allocated = allocatedTotal();
+        var diff = round2(total - allocated);
+        var cur = draft.currency || S.group.currency;
+        var box = document.getElementById("allocSummary");
+        var ok = total > 0 && allocated > 0 && Math.abs(diff) <= 0.005;
+        box.classList.toggle("ok", ok);
+        if (!total) {
+          box.textContent = "先輸入總額，再填每人分攤多少。已分配 " + money(allocated, cur);
+        } else if (ok) {
+          box.textContent = "✓ 已全部分配：" + money(allocated, cur) + " / 總額 " + money(total, cur);
+        } else if (diff > 0) {
+          box.textContent = "已分配 " + money(allocated, cur) + " / 總額 " + money(total, cur) +
+            "，還差 " + money(diff, cur) + " 未分配";
+        } else {
+          box.textContent = "已分配 " + money(allocated, cur) + " / 總額 " + money(total, cur) +
+            "，超出 " + money(-diff, cur);
+        }
+        var save = document.getElementById("saveExpense");
+        if (draft.splitMode === "custom") save.setAttribute("disabled", "");
+        if (ok) save.removeAttribute("disabled");
+        return ok;
+      }
+      function fillEqualShares() {
+        var total = round2(draftAmount());
+        var ids = Object.keys(draft.shares).filter(function (k) {
+          return (parseFloat(draft.shares[k]) || 0) > 0;
+        });
+        if (!ids.length) ids = draft.splitIds.slice();
+        if (!ids.length) ids = S.members.map(function (m) { return m.id; });
+        draft.shares = {};
+        if (total > 0 && ids.length) {
+          var base = Math.floor(total / ids.length * 100) / 100;
+          var rest = round2(total - base * ids.length);
+          ids.forEach(function (id, i) {
+            draft.shares[id] = round2(base + (i === 0 ? rest : 0));
+          });
+        }
+      }
+      function setSplitMode(mode) {
+        if (mode === draft.splitMode) { renderAddForm(); return; }
+        if (mode === "custom") {
+          if (!Object.keys(draft.shares).some(function (k) { return (parseFloat(draft.shares[k]) || 0) > 0; })) {
+            fillEqualShares();
+          }
+        } else {
+          var ids = Object.keys(draft.shares).filter(function (k) {
+            return (parseFloat(draft.shares[k]) || 0) > 0;
+          }).map(function (k) { var m = findMember(k); return m ? m.id : k; });
+          if (ids.length) draft.splitIds = ids;
+        }
+        draft.splitMode = mode;
+        renderAddForm();
+      }
       // 只更新金額文字，不重建表單 DOM（打字/勾選時不卡）
       function updatePerPerson() {
-        var amount = parseFloat(document.getElementById("amountInput").value) || 0;
+        var amount = draftAmount();
+        var cur = draft.currency || S.group.currency;
+        if (draft.splitMode === "custom") {
+          document.getElementById("perPerson").textContent =
+            amount ? "自訂金額分帳，總額 " + money(amount, cur) : "";
+          updateAllocSummary();
+          return;
+        }
+        document.getElementById("saveExpense").removeAttribute("disabled");
         var n = draft.splitIds.length;
         var per = n && amount ? amount / n : 0;
         document.getElementById("perPerson").textContent =
-          per ? n + " 人分，每人約 " + money(per) : "";
+          per ? n + " 人分，每人約 " + money(per, cur) : "";
         document.querySelectorAll("#splitList .member-row").forEach(function (row) {
           var on = draft.splitIds.some(function (id) { return String(id) === row.getAttribute("data-split"); });
-          row.querySelector(".amt").textContent = on && per ? money(per) : "";
+          row.querySelector(".amt").textContent = on && per ? money(per, cur) : "";
         });
       }
       function renderAddForm() {
+        if (!draft.currency) draft.currency = S.group.currency || "TWD";
+        document.getElementById("amountSym").textContent = sym(draft.currency);
+
+        var curBox = document.getElementById("expenseCurrencyChips");
+        var curList = EXPENSE_CURRENCIES.slice();
+        if (curList.indexOf(draft.currency) < 0) curList.push(draft.currency);
+        curBox.innerHTML = curList.map(function (c) {
+          return '<button type="button" class="chip' + (draft.currency === c ? " on" : "") +
+            '" data-exp-cur="' + c + '">' + esc(curLabel(c)) + "</button>";
+        }).join("");
+        curBox.querySelectorAll("[data-exp-cur]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            draft.currency = btn.getAttribute("data-exp-cur");
+            document.getElementById("amountSym").textContent = sym(draft.currency);
+            document.querySelectorAll("#customSplitList .sym-sm").forEach(function (el) {
+              el.textContent = sym(draft.currency);
+            });
+            markChipOn(curBox, btn);
+            updatePerPerson();
+          });
+        });
+
         var catBox = document.getElementById("categoryChips");
         catBox.innerHTML = CATEGORIES.map(function (c) {
           return '<button type="button" class="chip' + (draft.category === c ? " on" : "") +
@@ -1721,6 +2038,14 @@
           });
         });
 
+        document.querySelectorAll("#splitModeToggle [data-mode]").forEach(function (btn) {
+          btn.classList.toggle("on", btn.getAttribute("data-mode") === draft.splitMode);
+        });
+        document.getElementById("equalSplitBox").style.display =
+          draft.splitMode === "custom" ? "none" : "";
+        document.getElementById("customSplitBox").style.display =
+          draft.splitMode === "custom" ? "" : "none";
+
         var splitBox = document.getElementById("splitList");
         splitBox.innerHTML = S.members.map(function (m) {
           var on = draft.splitIds.some(function (id) { return String(id) === String(m.id); });
@@ -1742,8 +2067,32 @@
             updatePerPerson();
           });
         });
+
+        var customBox = document.getElementById("customSplitList");
+        customBox.innerHTML = S.members.map(function (m) {
+          var v = draft.shares[m.id];
+          return '<div class="member-row custom-row">' + avatarHtml(m.name, true) +
+            '<span class="name">' + esc(m.name) + (S.me && String(m.id) === String(S.me.id) ? "（我）" : "") + "</span>" +
+            '<span class="share-input-wrap"><span class="sym-sm">' + esc(sym(draft.currency)) + "</span>" +
+            '<input class="share-input" type="text" inputmode="decimal" placeholder="0" autocomplete="off" ' +
+            'aria-label="' + esc(m.name) + '分攤金額" data-share="' + esc(m.id) + '" value="' +
+            (v == null || v === "" ? "" : esc(v)) + '"></span></div>';
+        }).join("");
+        customBox.querySelectorAll("[data-share]").forEach(function (input) {
+          input.addEventListener("input", function () {
+            draft.shares[input.getAttribute("data-share")] = input.value;
+            updateAllocSummary();
+          });
+        });
         updatePerPerson();
       }
+      document.querySelectorAll("#splitModeToggle [data-mode]").forEach(function (btn) {
+        btn.addEventListener("click", function () { setSplitMode(btn.getAttribute("data-mode")); });
+      });
+      document.getElementById("fillEqualBtn").addEventListener("click", function () {
+        fillEqualShares();
+        renderAddForm();
+      });
       var amountRaf = 0;
       document.getElementById("amountInput").addEventListener("input", function () {
         if (amountRaf) return;
@@ -1759,20 +2108,45 @@
       document.getElementById("saveExpense").addEventListener("click", function () {
         var amount = parseFloat(document.getElementById("amountInput").value);
         if (!amount || amount <= 0) { toast("請先輸入金額"); document.getElementById("amountInput").focus(); return; }
-        if (!draft.splitIds.length) { toast("至少勾選一位分帳對象"); return; }
+        amount = round2(amount);
+        var cur = draft.currency || S.group.currency || "TWD";
+        var shares = null, splitIds = draft.splitIds.slice();
+        if (draft.splitMode === "custom") {
+          shares = {};
+          Object.keys(draft.shares).forEach(function (k) {
+            var v = round2(parseFloat(draft.shares[k]) || 0);
+            if (v > 0) shares[k] = v;
+          });
+          splitIds = Object.keys(shares).map(function (k) {
+            var m = findMember(k); return m ? m.id : k;
+          });
+          var allocated = round2(Object.keys(shares).reduce(function (acc, k) { return acc + shares[k]; }, 0));
+          var diff = round2(amount - allocated);
+          if (!splitIds.length) { toast("請填每人分攤金額"); return; }
+          if (Math.abs(diff) > 0.005) {
+            toast(diff > 0 ? "還差 " + money(diff, cur) + " 未分配" : "超出總額 " + money(-diff, cur));
+            updateAllocSummary();
+            return;
+          }
+        } else if (!splitIds.length) { toast("至少勾選一位分帳對象"); return; }
         var desc = document.getElementById("descInput").value.trim() || draft.category;
         var payer = S.members.filter(function (m) { return String(m.id) === String(draft.payerId); })[0];
-        var meIn = S.me && draft.splitIds.some(function (id) { return String(id) === String(S.me.id); });
+        var meIn = S.me && splitIds.some(function (id) { return String(id) === String(S.me.id); });
+        var myShare = shares
+          ? (S.me && shares[S.me.id] != null ? shares[S.me.id] : 0)
+          : (meIn ? round2(amount / splitIds.length) : 0);
         var fields = {
-          desc: desc, amount: amount, currency: S.group.currency,
+          desc: desc, amount: amount, currency: cur,
           category: draft.category, payer: payer ? payer.id : draft.payerId,
-          payerId: payer ? payer.id : draft.payerId, splitWith: draft.splitIds.slice()
+          payerId: payer ? payer.id : draft.payerId, splitWith: splitIds.slice(),
+          splitMode: draft.splitMode, shares: shares
         };
         var local = {
           desc: desc, payer: payer ? payer.name : "", payerId: fields.payerId,
-          amount: amount, category: draft.category, splitWith: draft.splitIds.slice(),
-          myShare: meIn ? round2(amount / draft.splitIds.length) : 0
+          amount: amount, currency: cur, category: draft.category,
+          splitWith: splitIds.slice(), myShare: myShare
         };
+        if (shares) local.shares = shares;
         if (draft.editingId != null) {
           var idx = S.expenses.findIndex(function (x) { return String(x.id) === String(draft.editingId); });
           var old = idx >= 0 ? S.expenses[idx] : null;
@@ -1814,45 +2188,84 @@
       });
 
       /* ================= 結算 ================= */
+      function sortedCurrencies(keys) {
+        return keys.slice().sort(function (a, b) {
+          if (a === "TWD") return -1;
+          if (b === "TWD") return 1;
+          if (a === S.group.currency) return -1;
+          if (b === S.group.currency) return 1;
+          return a < b ? -1 : 1;
+        });
+      }
       function renderSettle() {
+        var by = S.balancesByCurrency;
+        if (!by || !Object.keys(by).length) {
+          by = {};
+          by[S.group.currency || "TWD"] = S.balances || [];
+        }
+        var curs = sortedCurrencies(Object.keys(by)).filter(function (cur) {
+          return Object.keys(by).length === 1 ||
+            by[cur].some(function (b) { return Math.abs(Number(b.amount) || 0) > 0.005; });
+        });
+        if (!curs.length) curs = [S.group.currency || "TWD"];
+        var multi = curs.length > 1;
+
         var box = document.getElementById("balanceList");
-        if (!S.balances.length) {
+        var anyBalance = curs.some(function (cur) { return (by[cur] || []).length; });
+        if (!anyBalance) {
           box.innerHTML = '<div class="empty"><span class="big">🎉</span>目前沒有結餘資料</div>';
         } else {
-          box.innerHTML = S.balances.map(function (b) {
-            var amt = Number(b.amount) || 0;
-            var cls = amt > 0.005 ? "pos" : (amt < -0.005 ? "neg" : "");
-            var tag = amt > 0.005 ? "應收" : (amt < -0.005 ? "應付" : "已結清");
-            var shown = (amt > 0.005 ? "+" : "") + money(amt);
-            return '<div class="balance-row">' + avatarHtml(b.name, true) +
-              '<span class="name">' + esc(b.name) + '<span class="tag">' + tag + "</span></span>" +
-              '<span class="amt ' + cls + '">' + esc(shown) + "</span></div>";
+          box.innerHTML = curs.map(function (cur) {
+            var head = multi ? '<div class="cur-head">' + esc(curLabel(cur)) + "</div>" : "";
+            return head + (by[cur] || []).map(function (b) {
+              var amt = Number(b.amount) || 0;
+              var cls = amt > 0.005 ? "pos" : (amt < -0.005 ? "neg" : "");
+              var tag = amt > 0.005 ? "應收" : (amt < -0.005 ? "應付" : "已結清");
+              var shown = (amt > 0.005 ? "+" : "") + money(amt, cur) + (multi ? " " + cur : "");
+              return '<div class="balance-row">' + avatarHtml(b.name, true) +
+                '<span class="name">' + esc(b.name) + '<span class="tag">' + tag + "</span></span>" +
+                '<span class="amt ' + cls + '">' + esc(shown) + "</span></div>";
+            }).join("");
           }).join("");
         }
 
+        if (!S.settleByCurrency) S.settleByCurrency = {};
+        curs.forEach(function (cur) {
+          if (!S.settleByCurrency[cur]) S.settleByCurrency[cur] = deriveSettle(by[cur] || []);
+        });
         var sBox = document.getElementById("settleList");
-        if (!S.settle.length) {
+        var anySettle = curs.some(function (cur) { return S.settleByCurrency[cur].length; });
+        if (!anySettle) {
           sBox.innerHTML = '<div class="empty"><span class="big">🎉</span>全部結清了，不用再轉帳</div>';
         } else {
-          sBox.innerHTML = S.settle.map(function (s, i) {
-            return '<div class="settle-row"><span class="who"><b>' + esc(memberName(s.from)) +
-              "</b> → <b>" + esc(memberName(s.to)) + "</b><br>" + esc(money(s.amount)) + "</span>" +
-              '<button type="button" class="pay-btn" data-settle="' + i + '">標記已付</button></div>';
+          sBox.innerHTML = curs.map(function (cur) {
+            if (!S.settleByCurrency[cur].length) return "";
+            var head = multi ? '<div class="cur-head">' + esc(curLabel(cur)) + "</div>" : "";
+            return head + S.settleByCurrency[cur].map(function (st, i) {
+              return '<div class="settle-row"><span class="who"><b>' + esc(memberName(st.from)) +
+                "</b> → <b>" + esc(memberName(st.to)) + "</b><br>" +
+                esc(money(st.amount, cur)) + " " + esc(cur) + "</span>" +
+                '<button type="button" class="pay-btn" data-settle-cur="' + esc(cur) +
+                '" data-settle="' + i + '">標記已付</button></div>';
+            }).join("");
           }).join("");
           sBox.querySelectorAll("[data-settle]").forEach(function (btn) {
             btn.addEventListener("click", function () {
-              var s = S.settle[Number(btn.getAttribute("data-settle"))];
+              var cur = btn.getAttribute("data-settle-cur");
+              var st = S.settleByCurrency[cur][Number(btn.getAttribute("data-settle"))];
+              if (!st) return;
               S.transfers.unshift({
-                date: new Date().toISOString().slice(0, 10),
-                from: memberName(s.from), to: memberName(s.to), amount: s.amount
+                date: new Date().toISOString().slice(0, 10), currency: cur,
+                from: memberName(st.from), to: memberName(st.to), amount: st.amount
               });
-              S.balances.forEach(function (b) {
-                if (b.name === memberName(s.from)) b.amount = round2(b.amount + Number(s.amount));
-                if (b.name === memberName(s.to)) b.amount = round2(b.amount - Number(s.amount));
+              (S.balancesByCurrency[cur] || []).forEach(function (b) {
+                if (b.name === memberName(st.from)) b.amount = round2(b.amount + Number(st.amount));
+                if (b.name === memberName(st.to)) b.amount = round2(b.amount - Number(st.amount));
               });
-              S.settle = deriveSettle();
+              S.settleByCurrency[cur] = deriveSettle(S.balancesByCurrency[cur] || []);
+              syncLegacyBalances();
               renderList(); renderSettle();
-              sendAction({ type: "settle", groupId: S.group.id, from: s.from, to: s.to, amount: s.amount });
+              sendAction({ type: "settle", groupId: S.group.id, from: st.from, to: st.to, amount: st.amount, currency: cur });
               if (!inTG) toast("已標記為已付（預覽模式）");
             });
           });
@@ -1880,59 +2293,106 @@
         return '<svg viewBox="0 0 200 200" role="img" aria-label="個人花費圓餅圖">' + paths + "</svg>";
       }
       function renderStats() {
-        var totals = {}, sum = 0;
-        var shareBy = {}, paidBy = {};
-        S.members.forEach(function (m) { shareBy[m.name] = 0; paidBy[m.name] = 0; });
+        var byCur = {};
+        function bucket(cur) {
+          if (!byCur[cur]) {
+            byCur[cur] = { total: 0, count: 0, myShare: 0, cats: {}, shareBy: {}, paidBy: {} };
+            S.members.forEach(function (m) {
+              byCur[cur].shareBy[m.name] = 0;
+              byCur[cur].paidBy[m.name] = 0;
+            });
+          }
+          return byCur[cur];
+        }
         S.expenses.forEach(function (e) {
-          var c = catLabel(e.category);
+          var cur = expenseCurrency(e);
+          var b = bucket(cur);
           var amt = Number(e.amount) || 0;
-          totals[c] = (totals[c] || 0) + amt;
-          sum += amt;
+          b.total += amt;
+          b.count++;
+          b.myShare += myShareOf(e);
+          var c = catLabel(e.category);
+          b.cats[c] = (b.cats[c] || 0) + amt;
           var payer = expensePayer(e);
           var payerName = payer ? payer.name : memberName(e.payer);
-          if (payerName) paidBy[payerName] = (paidBy[payerName] || 0) + amt;
-          var split = expenseSplit(e);
-          if (split.length) split.forEach(function (m) {
-            shareBy[m.name] = (shareBy[m.name] || 0) + amt / split.length;
+          if (payerName) b.paidBy[payerName] = (b.paidBy[payerName] || 0) + amt;
+          expenseShares(e).forEach(function (sh) {
+            b.shareBy[sh.member.name] = (b.shareBy[sh.member.name] || 0) + sh.amount;
           });
         });
-        document.getElementById("statTotal").textContent = money(sum);
-        document.getElementById("statCap").textContent =
-          S.group.name + " 總支出 · 共 " + S.expenses.length + " 筆";
+        // 台幣卡永遠顯示；外幣依實際幣別各一卡（群組幣別是外幣時先顯示該卡）
+        bucket("TWD");
+        if (S.group.currency && S.group.currency !== "TWD") bucket(S.group.currency);
+        var curs = sortedCurrencies(Object.keys(byCur));
+        var activeCurs = curs.filter(function (cur) { return byCur[cur].count > 0; });
 
-        // 個人花費：每人分攤總額 + 圓餅圖
-        var people = Object.keys(shareBy).map(function (name, i) {
-          return { name: name, value: round2(shareBy[name]), paid: round2(paidBy[name] || 0), color: PIE_COLORS[i % PIE_COLORS.length] };
-        }).sort(function (a, b) { return b.value - a.value; });
-        var shareTotal = people.reduce(function (acc, p) { return acc + p.value; }, 0);
+        document.getElementById("statTotal").textContent = activeCurs.length
+          ? activeCurs.map(function (cur) { return money(byCur[cur].total, cur); }).join(" + ")
+          : money(0, S.group.currency);
+        document.getElementById("statCap").textContent =
+          S.group.name + " 總支出 · 共 " + S.expenses.length + " 筆" +
+          (activeCurs.length > 1 ? " · 依幣別分開計算（不換算）" : "");
+
+        var cardCurs = curs.slice();
+        var cardsHtml = cardCurs.map(function (cur) {
+          var b = byCur[cur];
+          return '<div class="currency-card' + (cur === "TWD" ? " twd" : "") + '">' +
+            '<div class="cc-label">' + esc(curLabel(cur)) + "</div>" +
+            '<div class="cc-total">' + esc(money(b.total, cur)) + "</div>" +
+            '<div class="cc-sub">我的花費 <b>' + esc(money(round2(b.myShare), cur)) + "</b><br>" +
+            b.count + " 筆支出</div></div>";
+        }).join("");
+        if (cardCurs.length === 1) {
+          cardsHtml += '<div class="currency-card"><div class="cc-label">外幣</div>' +
+            '<div class="cc-total">—</div><div class="cc-sub">尚無外幣支出<br>新增支出時可選幣別</div></div>';
+        }
+        document.getElementById("currencyCards").innerHTML = cardsHtml;
+
+        // 個人花費：依幣別分開，每種幣別一張圓餅圖 + 每人分攤
         var pBox = document.getElementById("personalStats");
-        if (!people.length || shareTotal <= 0) {
+        if (!activeCurs.length) {
           pBox.innerHTML = '<div class="empty"><span class="big">🥧</span>還沒有支出可以統計</div>';
         } else {
-          var slices = people.filter(function (p) { return p.value > 0; });
-          pBox.innerHTML = '<div class="pie-wrap">' + pieSvg(slices, shareTotal) + "</div>" +
-            people.map(function (p) {
-              var pct = shareTotal ? Math.round(p.value / shareTotal * 100) : 0;
-              return '<div class="legend-row"><span class="dot" style="background:' + p.color + '"></span>' +
-                '<span class="name">' + esc(p.name) +
-                (S.me && p.name === S.me.name ? "（我）" : "") +
-                '<span class="sub">先付 ' + esc(money(p.paid)) + "</span></span>" +
-                '<span class="amt">' + esc(money(p.value)) + '</span><span class="pct">' + pct + "%</span></div>";
-            }).join("");
+          pBox.innerHTML = activeCurs.map(function (cur) {
+            var b = byCur[cur];
+            var people = Object.keys(b.shareBy).map(function (name, i) {
+              return { name: name, value: round2(b.shareBy[name]),
+                paid: round2(b.paidBy[name] || 0), color: PIE_COLORS[i % PIE_COLORS.length] };
+            }).sort(function (x, y) { return y.value - x.value; });
+            var shareTotal = people.reduce(function (acc, pp) { return acc + pp.value; }, 0);
+            var head = activeCurs.length > 1
+              ? '<div class="cur-head">' + esc(curLabel(cur)) + "</div>" : "";
+            if (shareTotal <= 0) return head;
+            var slices = people.filter(function (pp) { return pp.value > 0; });
+            return head + '<div class="pie-wrap">' + pieSvg(slices, shareTotal) + "</div>" +
+              people.map(function (pp) {
+                var pct = shareTotal ? Math.round(pp.value / shareTotal * 100) : 0;
+                return '<div class="legend-row"><span class="dot" style="background:' + pp.color + '"></span>' +
+                  '<span class="name">' + esc(pp.name) +
+                  (S.me && pp.name === S.me.name ? "（我）" : "") +
+                  '<span class="sub">先付 ' + esc(money(pp.paid, cur)) + "</span></span>" +
+                  '<span class="amt">' + esc(money(pp.value, cur)) + '</span><span class="pct">' + pct + "%</span></div>";
+              }).join("");
+          }).join("");
         }
 
-        var cats = Object.keys(totals).sort(function (a, b) { return totals[b] - totals[a]; });
         var box = document.getElementById("statBars");
-        if (!cats.length) {
+        if (!activeCurs.length) {
           box.innerHTML = '<div class="empty"><span class="big">📊</span>還沒有支出可以統計</div>';
           return;
         }
-        var max = totals[cats[0]] || 1;
-        box.innerHTML = cats.map(function (c) {
-          var pct = sum ? Math.round(totals[c] / sum * 100) : 0;
-          return '<div class="stat-row"><div class="top"><span>' + catIcon(c) + " " + esc(c) +
-            '</span><span>' + esc(money(totals[c])) + ' <span class="pct">' + pct + '%</span></span></div>' +
-            '<div class="bar"><i style="width:' + Math.max(3, totals[c] / max * 100) + '%"></i></div></div>';
+        box.innerHTML = activeCurs.map(function (cur) {
+          var b = byCur[cur];
+          var cats = Object.keys(b.cats).sort(function (x, y) { return b.cats[y] - b.cats[x]; });
+          var max = cats.length ? b.cats[cats[0]] : 1;
+          var head = activeCurs.length > 1
+            ? '<div class="cur-head">' + esc(curLabel(cur)) + "</div>" : "";
+          return head + cats.map(function (c) {
+            var pct = b.total ? Math.round(b.cats[c] / b.total * 100) : 0;
+            return '<div class="stat-row"><div class="top"><span>' + catIcon(c) + " " + esc(c) +
+              '</span><span>' + esc(money(b.cats[c], cur)) + ' <span class="pct">' + pct + '%</span></span></div>' +
+              '<div class="bar"><i style="width:' + Math.max(3, b.cats[c] / max * 100) + '%"></i></div></div>';
+          }).join("");
         }).join("");
       }
 
