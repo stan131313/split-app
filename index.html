@@ -76,6 +76,54 @@
         border: 2px solid rgba(255,255,255,.7);
       }
       .avatar.sm { width: 34px; height: 34px; font-size: 14px; border: none; color: #fff; }
+      .group-title { min-width: 0; }
+      .group-title #groupName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .refresh-btn {
+        width: 38px; height: 38px; border-radius: 50%; flex: none;
+        display: grid; place-items: center; color: #fff; font-size: 20px; line-height: 1;
+        background: rgba(255,255,255,.18); border: 1.5px solid rgba(255,255,255,.45);
+      }
+      .refresh-btn:active { background: rgba(255,255,255,.35); }
+      .refresh-btn.spinning { animation: refresh-spin .8s linear infinite; }
+      @keyframes refresh-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .refresh-btn.spinning { animation: none; } }
+      .members-wrap { position: relative; flex: none; }
+      .members-btn {
+        min-height: 38px; padding: 8px 12px; border-radius: 999px; color: #fff;
+        font-size: 14.5px; font-weight: 700; white-space: nowrap;
+        background: rgba(255,255,255,.18); border: 1.5px solid rgba(255,255,255,.45);
+      }
+      .members-btn:active, .members-btn[aria-expanded="true"] { background: rgba(255,255,255,.35); }
+      .members-dropdown {
+        display: none; position: absolute; right: 0; top: calc(100% + 8px); z-index: 50;
+        width: min(284px, 84vw); max-height: 62vh; overflow-y: auto;
+        background: var(--surface); color: var(--text);
+        border: 1px solid var(--line); border-radius: 16px;
+        box-shadow: 0 10px 32px rgba(0,0,0,.22); padding: 8px;
+      }
+      .members-dropdown.open { display: block; }
+      .members-dropdown .dd-head {
+        font-size: 13px; font-weight: 800; color: var(--muted);
+        padding: 7px 10px 9px; border-bottom: 1px solid var(--line);
+      }
+      .members-dropdown .dd-row {
+        display: flex; align-items: center; gap: 11px;
+        padding: 9px 10px; border-bottom: 1px solid var(--line); font-size: 16px;
+      }
+      .members-dropdown .dd-row:last-child { border-bottom: none; }
+      .members-dropdown .dd-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+      .members-dropdown .dd-tag { font-size: 12px; font-weight: 700; color: #229ed9; margin-left: 6px; white-space: nowrap; }
+      .members-dropdown .dd-tag.creator { color: var(--green-dark); }
+      .members-dropdown .dd-empty { padding: 16px 10px; color: var(--muted); font-size: 14.5px; text-align: center; }
+      .sync-banner {
+        display: none; position: fixed; z-index: 65;
+        top: calc(64px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%);
+        width: max-content; max-width: 92vw; text-align: center;
+        background: rgba(160,32,24,.95); color: #fff;
+        font-size: 14px; font-weight: 700; line-height: 1.5;
+        padding: 9px 16px; border-radius: 999px; box-shadow: 0 4px 16px rgba(0,0,0,.25);
+      }
+      .sync-banner.show { display: block; }
 
       /* ---------- 封面 ---------- */
       .cover {
@@ -426,7 +474,11 @@
         <button class="group-title" id="groupTitle" type="button" aria-label="回我的群組">
           <span id="groupName">分帳</span><span class="chev">▾</span>
         </button>
-        <div class="avatar" id="myAvatar">我</div>
+        <button class="refresh-btn" id="refreshBtn" type="button" aria-label="重新整理">↻</button>
+        <div class="members-wrap">
+          <button class="members-btn" id="membersBtn" type="button" aria-haspopup="true" aria-expanded="false">群組成員 ▾</button>
+          <div class="members-dropdown" id="membersDropdown" role="menu" aria-label="群組成員名單"></div>
+        </div>
       </header>
 
       <!-- 封面 -->
@@ -615,6 +667,7 @@
       </div>
     </div>
 
+    <div class="sync-banner" id="syncBanner" role="alert">連線中斷，請回 bot 傳 /start 重新開啟</div>
     <div class="toast" id="toast"></div>
 
     <script>
@@ -952,10 +1005,14 @@
         if (!snap.group && !snap.groups) return null;
         return snap;
       }
-      function applySnapshot(data, actionType) {
+      function applySnapshot(data, actionType, opts) {
         if (data && data.session) sessionToken = data.session;
         var snap = unwrapSnapshot(data);
         if (!snap) return false;
+        if (actionType) lastSyncAt = Date.now();
+        // 自動同步不可覆蓋使用者正在編輯的支出表單（金額/說明/勾選）
+        var editingExpense = !!(opts && opts.isSync && typeof currentPage !== "undefined" &&
+          currentPage && currentPage.id === "pageAdd");
         var keepGroups = S.groups;
         S = normalizeState(snap);
         if (!S.groups.length && keepGroups) S.groups = keepGroups;
@@ -970,7 +1027,7 @@
             if (currentPage.id === "pageSettle") renderSettle();
             else if (currentPage.id === "pageStats") renderStats();
             else if (currentPage.id === "pageInvite") renderMembers();
-            else if (currentPage.id === "pageAdd") renderAddForm();
+            else if (currentPage.id === "pageAdd" && !editingExpense) renderAddForm();
           }
         } else { renderHome(); }
         return true;
@@ -1044,11 +1101,50 @@
         document.getElementById("modalJson").textContent = JSON.stringify(action, null, 2);
         document.getElementById("modalMask").classList.add("open");
       }
-      function fetchLatestState() {
-        if (apiBase ? !sessionToken : (!initData && !sessionToken)) return;
+      /* ---------- 同步：開啟 / 回前景 / 每 15 秒 / 手動重新整理 ----------
+         別人加入、記帳後，本機畫面靠這裡拉最新快照更新，
+         不必回 bot 重新 /start。編輯中的表單不被覆蓋（見 applySnapshot）。 */
+      var syncInFlight = false, syncQueuedManual = false, lastSyncAt = 0;
+      function canSync() {
+        return apiBase ? !!sessionToken : !!(initData || sessionToken);
+      }
+      function setSyncBanner(show) {
+        document.getElementById("syncBanner").classList.toggle("show", !!show);
+      }
+      function setRefreshSpinning(on) {
+        var btn = document.getElementById("refreshBtn");
+        if (btn) btn.classList.toggle("spinning", !!on);
+      }
+      function fetchLatestState(manual) {
+        if (!canSync()) {
+          // 連結帶了後端位址卻沒有 session：憑證已失效，要回 bot 重開。
+          // 完全沒有後端資訊是預覽模式，不顯示連線中斷。
+          if (apiBase) setSyncBanner(true);
+          else if (manual) toast("預覽模式無法同步，請從 Telegram 開啟");
+          return;
+        }
+        if (syncInFlight) { if (manual) syncQueuedManual = true; return; }
+        // 自動觸發（回前景、切頁）太頻繁時略過；手動與 15 秒輪詢不受影響
+        if (!manual && Date.now() - lastSyncAt < 4000) return;
+        syncInFlight = true;
+        lastSyncAt = Date.now();
+        setRefreshSpinning(true);
         apiPost("/api/state", { initData: initData, session: sessionToken }).then(function (data) {
-          applySnapshot(data, null);
-        }).catch(function () { /* 失敗就用快照 d 參數的資料 */ });
+          syncInFlight = false;
+          setRefreshSpinning(false);
+          if (applySnapshot(data, null, { isSync: true })) {
+            setSyncBanner(false);
+            if (manual) toast("已同步最新資料");
+          } else {
+            setSyncBanner(true);
+          }
+          if (syncQueuedManual) { syncQueuedManual = false; fetchLatestState(true); }
+        }).catch(function () {
+          syncInFlight = false;
+          setRefreshSpinning(false);
+          setSyncBanner(true);
+          if (syncQueuedManual) { syncQueuedManual = false; fetchLatestState(true); }
+        });
       }
       document.getElementById("modalClose").addEventListener("click", function () {
         document.getElementById("modalMask").classList.remove("open");
@@ -1068,12 +1164,64 @@
 
       function renderHeader() {
         document.getElementById("groupName").textContent = S.group.name || "分帳";
-        var myName = S.me ? S.me.name : "我";
-        var av = document.getElementById("myAvatar");
-        av.textContent = initial(myName);
-        av.style.background = avatarColor(myName);
-        av.style.color = "#fff";
+        var btn = document.getElementById("membersBtn");
+        btn.textContent = "群組成員" + (S.members.length ? "（" + S.members.length + "）" : "") + " ▾";
+        if (document.getElementById("membersDropdown").classList.contains("open")) {
+          renderMembersDropdown();
+        }
       }
+      function memberIsCreator(m) {
+        if (!m) return false;
+        if (m.isCreator || m.role === "creator" || m.role === "owner") return true;
+        var g = S.group || {};
+        var cid = g.creatorId != null ? g.creatorId : (g.ownerId != null ? g.ownerId : g.createdBy);
+        if (cid != null && String(cid) === String(m.id)) return true;
+        if (S.me && String(m.id) === String(S.me.id) && typeof isCreator === "function" && isCreator(g)) return true;
+        return false;
+      }
+      function renderMembersDropdown() {
+        var box = document.getElementById("membersDropdown");
+        var head = '<div class="dd-head">目前成員（' + S.members.length + " 人）</div>";
+        if (!S.members.length) {
+          box.innerHTML = head + '<div class="dd-empty">還沒有成員</div>';
+          return;
+        }
+        box.innerHTML = head + S.members.map(function (m) {
+          var tags = "";
+          if (memberIsCreator(m)) tags += '<span class="dd-tag creator">建立者</span>';
+          if (m.virtual || m.isVirtual) tags += '<span class="dd-tag">虛擬成員</span>';
+          return '<div class="dd-row">' + avatarHtml(m.name, true) +
+            '<span class="dd-name">' + esc(m.name) +
+            (S.me && String(m.id) === String(S.me.id) ? "（我）" : "") + tags + "</span></div>";
+        }).join("");
+      }
+      function closeMembersDropdown() {
+        document.getElementById("membersDropdown").classList.remove("open");
+        document.getElementById("membersBtn").setAttribute("aria-expanded", "false");
+      }
+      document.getElementById("membersBtn").addEventListener("click", function (e) {
+        e.stopPropagation();
+        var box = document.getElementById("membersDropdown");
+        var opening = !box.classList.contains("open");
+        if (opening) {
+          renderMembersDropdown();
+          box.classList.add("open");
+          this.setAttribute("aria-expanded", "true");
+          fetchLatestState(); // 開名單時順手拉最新，別人剛加入也看得到
+        } else {
+          closeMembersDropdown();
+        }
+      });
+      document.getElementById("membersDropdown").addEventListener("click", function (e) {
+        e.stopPropagation();
+      });
+      document.addEventListener("click", function () { closeMembersDropdown(); });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") closeMembersDropdown();
+      });
+      document.getElementById("refreshBtn").addEventListener("click", function () {
+        fetchLatestState(true);
+      });
 
       function renderList() {
         var q = searchQuery.trim().toLowerCase();
@@ -1266,6 +1414,7 @@
       }
       function showHome() {
         detailActive = false;
+        closeMembersDropdown();
         document.getElementById("detailView").style.display = "none";
         document.getElementById("homeView").style.display = "";
         document.getElementById("homeCreate").style.display = "";
@@ -1283,7 +1432,11 @@
         window.scrollTo(0, 0);
       }
       function enterGroup(g) {
-        if (String(g.id) === String(S.group.id) && hasSnapshot) { showDetail(); return; }
+        if (String(g.id) === String(S.group.id) && hasSnapshot) {
+          showDetail();
+          fetchLatestState(); // 快照可能是舊的，進帳本先拉最新成員/支出
+          return;
+        }
         if (g.expenses || g.members || g.isLocal) {
           var keepGroups = S.groups;
           S = Object.assign({}, S, { group: g, groups: keepGroups });
@@ -1878,6 +2031,7 @@
         // 本機先把自己加進成員列表；API 快照 / fallback sendData 後都不遺失
         if (S.me) {
           ensureMemberLocal(S.me.name, S.group.id, S.me.id);
+          renderHeader();
           renderMembers();
           renderAddForm();
         }
@@ -1894,6 +2048,7 @@
         if (S.members.some(function (m) { return m.name === name; })) { toast("「" + name + "」已經是成員了"); return; }
         ensureMemberLocal(name, S.group.id);
         input.value = "";
+        renderHeader();
         renderMembers();
         renderAddForm();
         sendAction({ type: "add_member", groupId: S.group.id, name: name });
@@ -1906,13 +2061,22 @@
         renderHeader();
         renderList();
       }
-      // 結算/統計頁每次打開重算，確保含本機新增的紀錄
-      document.querySelector('[data-open="pageSettle"]').addEventListener("click", renderSettle);
-      document.querySelector('[data-open="pageStats"]').addEventListener("click", renderStats);
-      document.querySelector('[data-open="pageInvite"]').addEventListener("click", renderMembers);
+      // 結算/統計/邀請頁每次打開重算並拉最新，確保含別人剛新增的紀錄
+      document.querySelector('[data-open="pageSettle"]').addEventListener("click", function () { renderSettle(); fetchLatestState(); });
+      document.querySelector('[data-open="pageStats"]').addEventListener("click", function () { renderStats(); fetchLatestState(); });
+      document.querySelector('[data-open="pageInvite"]').addEventListener("click", function () { renderMembers(); fetchLatestState(); });
       renderAll();
       showHome();
       fetchLatestState();
+      // 回到前景立刻同步；停留期間每 15 秒自動同步（背景不打 API）
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible") fetchLatestState();
+      });
+      window.addEventListener("focus", function () { fetchLatestState(); });
+      window.addEventListener("pageshow", function () { fetchLatestState(); });
+      setInterval(function () {
+        if (document.visibilityState === "visible") fetchLatestState();
+      }, 15000);
     </script>
   </body>
 </html>
