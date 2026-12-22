@@ -761,21 +761,24 @@
         balances: [], settle: [], groups: []
       };
       // 邀請連結是後端給每個群組的雜湊亂碼
-      // （https://t.me/fanfan_split_bot?start=join_<24 字元隨機碼>），
+      // （https://t.me/fanfan_split_bot?start=join_<8 字元隨機碼>，
+      // 舊群組的長碼連結也保持可用），
       // 直接採用該群組自己的 inviteLink，不再用群組 id 組 join_<id>
       // （舊寫法每個群組看起來都像寫死的 join_1，也猜得到別人的連結）。
-      // 本機 optimistic 新群組（local-xxx）還沒有正式連結，回傳 null，
-      // 邀請頁顯示「產生中」等快照確認後自動換成正式連結。
+      // 本機 optimistic 新群組（local-xxx）若已收到後端在建立回應
+      // 直接回傳的正式連結就立刻顯示；還沒收到才回傳 null，
+      // 邀請頁顯示「產生中」等回應/快照確認後自動換成正式連結。
       function validInviteLink(link) {
         if (!link) return null;
         var s = String(link).trim();
-        return /^https:\/\/t\.me\/fanfan_split_bot\?start=join_[A-Za-z0-9_-]{16,}$/.test(s) ? s : null;
+        return /^https:\/\/t\.me\/fanfan_split_bot\?start=join_(?:[A-Za-z0-9]{8}|[A-Za-z0-9_-]{16,})$/.test(s) ? s : null;
       }
       function isLocalGroup(g) {
         return !!g && (g.isLocal || /^local-/.test(String(g.id == null ? "" : g.id)));
       }
       function inviteLinkForGroup(g) {
-        if (!g || isLocalGroup(g)) return null;
+        if (!g) return null;
+        // 本機群組已有後端回傳的有效連結時不可擋掉，要立刻顯示
         return validInviteLink(g.inviteLink);
       }
       function syncInviteLink() {
@@ -803,7 +806,7 @@
             if (String(g.id) === String(st.group.id)) sameInList = g;
           });
           var fill = (sameInList && validInviteLink(sameInList.inviteLink)) || topInviteLink;
-          if (fill && !isLocalGroup(st.group)) st.group.inviteLink = fill;
+          if (fill) st.group.inviteLink = fill;
         }
         st.groups.forEach(function (g) {
           if (String(g.id) === String(st.group.id) && !validInviteLink(g.inviteLink) &&
@@ -994,6 +997,11 @@
           var viewingLocal = !!(prevGroup && String(prevGroup.id) === String(local.id));
           if (formal) {
             claimed[String(formal.id)] = true;
+            // 建立回應先給的正式連結若快照還沒帶，沿用到正式群組，
+            // 邀請頁不要又退回「產生中」
+            if (!validInviteLink(formal.inviteLink) && validInviteLink(local.inviteLink)) {
+              formal.inviteLink = local.inviteLink;
+            }
             if (!(S.groups || []).some(function (g) { return String(g.id) === String(formal.id); })) {
               S.groups.push(formal);
             }
@@ -1343,7 +1351,15 @@
         mergePendingMembers();
         initBalances();
         mergePendingExpenses();
+        var inviteOpen = !!(typeof currentPage !== "undefined" && currentPage &&
+          currentPage.id === "pageInvite" && currentPage.classList.contains("open"));
         if (actionType === "switch_group") { showDetail(); }
+        else if (actionType === "create_group" && inviteOpen) {
+          // 使用者已進新群組打開邀請頁等連結：保留邀請頁並重繪，
+          // 不可被建立回應踢回首頁；邀請頁後方維持該群組明細
+          showDetail();
+          renderMembers();
+        }
         else if (actionType === "create_group" || actionType === "leave_group" || actionType === "delete_group") { showHome(); }
         else if (detailActive) {
           renderHeader(); renderList();
@@ -1400,42 +1416,102 @@
         if (apiBase) bases.push(apiBase);
         if (apiBase2) bases.push(apiBase2);
         if (!bases.length) bases.push("");
-        function attempt(idx) {
-          var ctrl = ("AbortController" in window) ? new AbortController() : null;
-          // 免費 tunnel 限速時延遲可達數秒，逾時給 20 秒避免誤判斷線
-          var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 20000) : null;
-          return fetch(bases[idx] + path, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-            signal: ctrl ? ctrl.signal : undefined
-          }).then(function (res) {
-            if (timer) clearTimeout(timer);
-            if (!res.ok) {
-              var err = new Error("HTTP " + res.status);
-              err.status = res.status;
-              throw err;
-            }
-            return res.json();
-          }, function (err) { if (timer) clearTimeout(timer); throw err; })
-          .then(function (data) {
-            // 備援成功就切過去當主線，之後同步不再先等死掉的主 tunnel
+        var payload = JSON.stringify(body);
+        // Hedged request：先送主 api，1.2 秒沒回應就同時送備援 api2
+        // 競速，先成功者勝出並 abort 另一條，不必等主 tunnel 20 秒
+        // 逾時才切備援。action 帶唯一 actionId、後端冪等去重，
+        // 競速重送不會重複執行。主線快速失敗（網路錯誤/5xx）則
+        // 立刻送備援；4xx 是請求本身的問題，已收到就直接失敗，
+        // 不等備援也不競速重試。
+        return new Promise(function (resolve, reject) {
+          var settled = false;
+          var started = [false, false];
+          var failed = [false, false];
+          var ctrls = [null, null];
+          var timers = [null, null];
+          var hedgeTimer = null;
+          function clearTimers() {
+            if (hedgeTimer) { clearTimeout(hedgeTimer); hedgeTimer = null; }
+            timers.forEach(function (t, i) {
+              if (t) { clearTimeout(t); timers[i] = null; }
+            });
+          }
+          function abortOther(idx) {
+            ctrls.forEach(function (c, i) {
+              if (i !== idx && c) { try { c.abort(); } catch (e) {} }
+            });
+          }
+          function succeed(idx, data) {
+            if (settled) return;
+            settled = true;
+            clearTimers();
+            abortOther(idx);
+            // 勝出者設為主線，之後同步不再先等死掉/限速的 tunnel
             if (idx > 0 && bases[idx]) {
               var dead = apiBase;
               apiBase = bases[idx];
               apiBase2 = dead && dead !== apiBase ? dead : "";
             }
-            return data;
-          })
-          .catch(function (err) {
-            // 主 api 連不上（網路錯誤/逾時）或 5xx 時自動切 api2 重試；
-            // 4xx 是請求本身的問題，不重試。
-            var retryable = !err || !err.status || err.status >= 500;
-            if (retryable && idx + 1 < bases.length) return attempt(idx + 1);
-            throw err;
-          });
-        }
-        return attempt(0);
+            resolve(data);
+          }
+          function fail(idx, err) {
+            if (settled) return;
+            failed[idx] = true;
+            if (timers[idx]) { clearTimeout(timers[idx]); timers[idx] = null; }
+            var status = err && err.status;
+            if (status && status >= 400 && status < 500) {
+              settled = true;
+              clearTimers();
+              abortOther(idx);
+              reject(err);
+              return;
+            }
+            var other = 1 - idx;
+            if (bases.length > 1 && !started[other]) {
+              if (hedgeTimer) { clearTimeout(hedgeTimer); hedgeTimer = null; }
+              start(other);
+              return;
+            }
+            if (bases.length === 1 || failed[other]) {
+              settled = true;
+              clearTimers();
+              reject(err);
+            }
+            // 另一條還在跑：等它成功或失敗，不先判死
+          }
+          function start(idx) {
+            if (settled || started[idx]) return;
+            started[idx] = true;
+            var ctrl = ("AbortController" in window) ? new AbortController() : null;
+            ctrls[idx] = ctrl;
+            // 免費 tunnel 限速時延遲可達數秒，單條逾時給 20 秒
+            timers[idx] = ctrl ? setTimeout(function () { ctrl.abort(); }, 20000) : null;
+            fetch(bases[idx] + path, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: payload,
+              signal: ctrl ? ctrl.signal : undefined
+            }).then(function (res) {
+              if (!res.ok) {
+                var err = new Error("HTTP " + res.status);
+                err.status = res.status;
+                throw err;
+              }
+              return res.json();
+            }).then(function (data) {
+              succeed(idx, data);
+            }, function (err) {
+              fail(idx, err);
+            });
+          }
+          start(0);
+          if (bases.length > 1) {
+            hedgeTimer = setTimeout(function () {
+              hedgeTimer = null;
+              if (!settled) start(1);
+            }, 1200);
+          }
+        });
       }
       var ACTION_TOAST = {
         add_expense: "已新增支出", edit_expense: "已更新支出", delete_expense: "已刪除支出",
@@ -1473,18 +1549,77 @@
         else if (manual) toast("連線不穩，正在自動重試…");
         scheduleSyncRetry();
       }
+      /* /api/action 回應頂層帶 inviteLink 與 groupId（建立群組時
+         連結在回應當下就給，不必等下一次同步快照）。收到就立刻
+         套用到對應群組：groupId 指到的正式群組、待確認的本機
+         群組（還是 local 也要顯示正式連結）、或目前群組；
+         邀請頁開著就重繪。create_group 時目前群組可能還是舊
+         群組，不可把新連結寫到舊群組上。 */
+      function applyInviteLinkFromResponse(data, action) {
+        var link = data && validInviteLink(data.inviteLink);
+        if (!link) return false;
+        var groupId = data.groupId != null ? data.groupId : null;
+        var targets = [];
+        function addTarget(g) {
+          if (g && targets.indexOf(g) === -1) targets.push(g);
+        }
+        if (groupId != null) {
+          if (S.group && String(S.group.id) === String(groupId)) addTarget(S.group);
+          (S.groups || []).forEach(function (g) {
+            if (String(g.id) === String(groupId)) addTarget(g);
+          });
+        }
+        if (action && action.type === "create_group") {
+          var matching = pendingGroups.filter(function (p) {
+            return String(p.group.name || "") === String(action.name || "") &&
+              String(p.group.currency || "") === String(action.currency || "") &&
+              String(p.group.purpose || "") === String(action.purpose || "");
+          });
+          var pending = matching.length ? matching[matching.length - 1]
+            : pendingGroups[pendingGroups.length - 1];
+          if (pending) addTarget(pending.group);
+          // 使用者已進新群組（邀請頁開著）而快照已把本機群組換成
+          // 正式群組時，目前群組就是新群組
+          if (!targets.length && typeof currentPage !== "undefined" && currentPage &&
+              currentPage.id === "pageInvite" && currentPage.classList.contains("open")) {
+            addTarget(S.group);
+          }
+        } else if (groupId == null ||
+            (S.group && String(S.group.id) === String(groupId)) ||
+            (action && action.groupId != null && S.group &&
+             String(S.group.id) === String(action.groupId))) {
+          addTarget(S.group);
+        }
+        if (!targets.length) return false;
+        targets.forEach(function (g) { g.inviteLink = link; });
+        syncInviteLink();
+        if (typeof currentPage !== "undefined" && currentPage &&
+            currentPage.id === "pageInvite" && currentPage.classList.contains("open")) {
+          renderMembers();
+        }
+        return true;
+      }
+      var actionIdCounter = 0;
       function sendAction(action) {
+        // 每個 action 帶唯一 actionId：apiPost 競速重送與失敗後
+        // fallback sendData 都用同一個，後端冪等去重不重複執行
+        action = Object.assign({}, action, {
+          actionId: Date.now().toString(36) + "-" + (++actionIdCounter).toString(36) +
+            "-" + Math.floor(Math.random() * 1e9).toString(36)
+        });
         // 有 initData 或 session 就走後端 API 同步（外面 Open 按鈕開也能同步），失敗才 fallback sendData。
         // 跨網域 tunnel 必須有 bot 發的 session 才呼叫 API（見 apiPost 說明）。
         if (hasApiBase() ? sessionToken : (initData || sessionToken)) {
           apiPost("/api/action", { initData: initData, session: sessionToken, action: action }).then(function (data) {
             actionDoneSeq++;
             noteSyncSuccess();
-            if (applySnapshot(data, action.type)) {
-              if (ACTION_TOAST[action.type]) toast(ACTION_TOAST[action.type]);
-            } else if (ACTION_TOAST[action.type]) {
-              toast(ACTION_TOAST[action.type]);
-            }
+            // 連結先套用（邀請頁立刻顯示），快照套用後再套一次，
+            // 避免快照還沒帶連結時把剛顯示的正式連結蓋掉
+            applyInviteLinkFromResponse(data, action);
+            var applied = applySnapshot(data, action.type);
+            applyInviteLinkFromResponse(data, action);
+            if (ACTION_TOAST[action.type]) toast(ACTION_TOAST[action.type]);
+            return applied;
           }).catch(function () { sendViaTelegram(action); });
           return;
         }
