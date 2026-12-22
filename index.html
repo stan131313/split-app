@@ -759,6 +759,25 @@
         me: null, members: [], expenses: [], transfers: [],
         balances: [], settle: [], groups: []
       };
+      // 邀請連結一律依「目前群組」產生，不用快照頂層的舊連結（切換/新建
+      // 群組時頂層 inviteLink 仍是舊群組的，會永遠顯示 join_1）。
+      // 群組 id 是正整數就直接組 join_<id>；本機 optimistic 新群組 id 是
+      // local-xxx，還沒有真正的邀請連結，回傳 null 等後端快照給正式 id。
+      function inviteLinkForGroup(g) {
+        if (!g) return null;
+        var idStr = g.id == null ? "" : String(g.id).trim();
+        if (/^\d+$/.test(idStr) && Number(idStr) > 0) {
+          return "https://t.me/fanfan_split_bot?start=join_" + Number(idStr);
+        }
+        var link = g.inviteLink || null;
+        if (!link) return null;
+        var m = String(link).match(/[?&]start=join_([^&#]+)/);
+        return (m && m[1] === idStr) ? link : null;
+      }
+      function syncInviteLink() {
+        S.inviteLink = inviteLinkForGroup(S.group);
+        return S.inviteLink;
+      }
       function normalizeState(data) {
         var st = data || {};
         st.group = st.group || { id: null, name: "分帳", currency: "TWD", purpose: "" };
@@ -770,7 +789,7 @@
         st.groups = st.groups || [st.group];
         st.totalsByCurrency = (st.totalsByCurrency && typeof st.totalsByCurrency === "object") ? st.totalsByCurrency : {};
         st.personalByCurrency = (st.personalByCurrency && typeof st.personalByCurrency === "object") ? st.personalByCurrency : {};
-        st.inviteLink = st.inviteLink || st.group.inviteLink || null;
+        st.inviteLink = inviteLinkForGroup(st.group);
         st.session = st.session || sessionToken || null;
         if (st.session) sessionToken = st.session;
         if (!st.me && st.members.length) st.me = st.members[0];
@@ -1255,7 +1274,8 @@
         if (!bases.length) bases.push("");
         function attempt(idx) {
           var ctrl = ("AbortController" in window) ? new AbortController() : null;
-          var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 8000) : null;
+          // 免費 tunnel 限速時延遲可達數秒，逾時給 20 秒避免誤判斷線
+          var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 20000) : null;
           return fetch(bases[idx] + path, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1294,11 +1314,11 @@
         join_group: "已加入帳本", add_member: "已加入成員", create_group: "已建立群組",
         leave_group: "已退出群組", delete_group: "已刪除群組", settle: "已標記為已付"
       };
-      /* 同步失敗先自動重試（2/5/10 秒），連續失敗 3 次才顯示紅色提示，
-         成功自動消失，不要一失敗就跳。 */
+      /* 同步失敗先自動重試（2/5/10/15 秒），連續失敗 5 次才顯示紅色提示，
+         成功自動消失，不要一失敗就跳（tunnel 限速造成的慢回應不算斷線）。 */
       var syncInFlight = false, syncQueuedManual = false, lastSyncAt = 0;
       var syncFailCount = 0, syncRetryTimer = null;
-      var SYNC_RETRY_DELAYS = [2000, 5000, 10000];
+      var SYNC_RETRY_DELAYS = [2000, 5000, 10000, 15000];
       function noteSyncSuccess() {
         syncFailCount = 0;
         if (syncRetryTimer) { clearTimeout(syncRetryTimer); syncRetryTimer = null; }
@@ -1318,7 +1338,7 @@
       }
       function noteSyncFailure(manual) {
         syncFailCount++;
-        if (syncFailCount >= 3) setSyncBanner(true);
+        if (syncFailCount >= 5) setSyncBanner(true);
         else if (manual) toast("連線不穩，正在自動重試…");
         scheduleSyncRetry();
       }
@@ -1346,7 +1366,7 @@
         document.getElementById("modalJson").textContent = JSON.stringify(action, null, 2);
         document.getElementById("modalMask").classList.add("open");
       }
-      /* ---------- 同步：開啟 / 回前景 / 每 15 秒 / 手動重新整理 ----------
+      /* ---------- 同步：開啟 / 回前景 / 每 30 秒 / 手動重新整理 ----------
          別人加入、記帳後，本機畫面靠這裡拉最新快照更新，
          不必回 bot 重新 /start。編輯中的表單不被覆蓋（見 applySnapshot）。 */
       function canSync() {
@@ -1685,6 +1705,7 @@
       }
       function enterGroup(g) {
         if (String(g.id) === String(S.group.id) && hasSnapshot) {
+          syncInviteLink();
           showDetail();
           fetchLatestState(); // 快照可能是舊的，進帳本先拉最新成員/支出
           return;
@@ -1695,10 +1716,12 @@
           S.expenses = g.expenses || []; S.transfers = g.transfers || [];
           S.balances = g.balances || []; S.settle = g.settle || [];
           S.members = g.members || (S.me ? [S.me] : []);
+          syncInviteLink(); // 連結跟著新群組走，不留舊群組的
           hasSnapshot = true;
           showDetail();
           return;
         }
+        S.inviteLink = inviteLinkForGroup(g);
         sendAction({ type: "switch_group", groupId: g.id });
         if (!inTG) toast("已送出開啟「" + g.name + "」（預覽模式）");
       }
@@ -2546,10 +2569,13 @@
       document.getElementById("createGroup").addEventListener("click", function () {
         var name = document.getElementById("newGroupName").value.trim();
         if (!name) { toast("請先輸入群組名稱"); document.getElementById("newGroupName").focus(); return; }
-        S.groups.push({ id: uid(), name: name, currency: newGroup.currency,
+        var created = { id: uid(), name: name, currency: newGroup.currency,
           purpose: newGroup.purpose, isCreator: true, memberCount: 1, isLocal: true,
           expenses: [], transfers: [], balances: [], settle: [],
-          members: S.me ? [S.me] : [] });
+          members: S.me ? [S.me] : [] };
+        S.groups.push(created);
+        // 本機新群組還沒有正式 id，邀請連結先清空，不沿用舊群組的
+        S.inviteLink = inviteLinkForGroup(created);
         document.getElementById("newGroupName").value = "";
         closePages();
         showHome();
@@ -2559,7 +2585,8 @@
 
       /* ================= 邀請成員 ================= */
       function currentInviteLink() {
-        return S.inviteLink || (S.group && S.group.inviteLink) || null;
+        // 依目前群組即時產生，不讀可能屬於舊群組的 S.inviteLink
+        return syncInviteLink();
       }
       function renderMembers() {
         var link = currentInviteLink();
@@ -2637,7 +2664,7 @@
       renderAll();
       showHome();
       fetchLatestState();
-      // 回到前景立刻同步；停留期間每 15 秒自動同步（背景不打 API）
+      // 回到前景立刻同步；停留期間每 30 秒自動同步（背景不打 API，降低 tunnel 負載）
       document.addEventListener("visibilitychange", function () {
         if (document.visibilityState === "visible") fetchLatestState();
       });
@@ -2645,7 +2672,7 @@
       window.addEventListener("pageshow", function () { fetchLatestState(); });
       setInterval(function () {
         if (document.visibilityState === "visible") fetchLatestState();
-      }, 15000);
+      }, 30000);
     </script>
   </body>
 </html>
