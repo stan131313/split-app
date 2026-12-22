@@ -441,6 +441,7 @@
       .share-row button { flex: 1; padding: 14px; border-radius: 14px; font-weight: 800; font-size: 16px; min-height: 50px; }
       .share-row .copy-btn { background: var(--green); color: #fff; }
       .share-row .share-btn { background: #229ed9; color: #fff; }
+      .share-row button[disabled] { opacity: .45; cursor: default; }
       .tg-badge { font-size: 12px; color: #229ed9; font-weight: 700; margin-left: 7px; }
       /* 不均分 / 多幣別 */
       .segmented { display: flex; background: var(--datebar); border-radius: 14px; padding: 4px; gap: 4px; }
@@ -660,16 +661,16 @@
         <div class="title">邀請成員</div>
       </div>
       <div class="page-body">
-        <div id="inviteLinkBox" style="display:none">
+        <div id="inviteLinkBox">
           <div class="field-label">邀請連結</div>
           <p class="hint">把連結傳給朋友，對方用自己的 <b>Telegram 帳號</b>點開加入後，也能自己新增支出、一起分帳。</p>
-          <div class="invite-link" id="inviteLinkText"></div>
+          <div class="invite-link" id="inviteLinkText">邀請連結產生中…</div>
           <div class="share-row">
-            <button type="button" class="copy-btn" id="copyInvite">複製連結</button>
-            <button type="button" class="share-btn" id="shareInvite">分享到 Telegram</button>
+            <button type="button" class="copy-btn" id="copyInvite" disabled>複製連結</button>
+            <button type="button" class="share-btn" id="shareInvite" disabled>分享到 Telegram</button>
           </div>
         </div>
-        <p class="hint" id="inviteFallback">把 <b>@fanfan_split_bot</b> 加進你們的 Telegram 群組，每個人點邀請連結或在群組開啟 App 加入帳本後，都能自己新增支出。</p>
+        <p class="hint" id="inviteFallback" style="display:none">把 <b>@fanfan_split_bot</b> 加進你們的 Telegram 群組，每個人點邀請連結或在群組開啟 App 加入帳本後，都能自己新增支出。</p>
         <p class="hint" style="margin-top:14px">點「加入帳本」成為成員，或直接輸入名字加入別人。</p>
         <button class="primary" id="joinGroup" type="button" style="margin-top:18px">加入帳本</button>
 
@@ -759,20 +760,23 @@
         me: null, members: [], expenses: [], transfers: [],
         balances: [], settle: [], groups: []
       };
-      // 邀請連結一律依「目前群組」產生，不用快照頂層的舊連結（切換/新建
-      // 群組時頂層 inviteLink 仍是舊群組的，會永遠顯示 join_1）。
-      // 群組 id 是正整數就直接組 join_<id>；本機 optimistic 新群組 id 是
-      // local-xxx，還沒有真正的邀請連結，回傳 null 等後端快照給正式 id。
-      function inviteLinkForGroup(g) {
-        if (!g) return null;
-        var idStr = g.id == null ? "" : String(g.id).trim();
-        if (/^\d+$/.test(idStr) && Number(idStr) > 0) {
-          return "https://t.me/fanfan_split_bot?start=join_" + Number(idStr);
-        }
-        var link = g.inviteLink || null;
+      // 邀請連結是後端給每個群組的雜湊亂碼
+      // （https://t.me/fanfan_split_bot?start=join_<24 字元隨機碼>），
+      // 直接採用該群組自己的 inviteLink，不再用群組 id 組 join_<id>
+      // （舊寫法每個群組看起來都像寫死的 join_1，也猜得到別人的連結）。
+      // 本機 optimistic 新群組（local-xxx）還沒有正式連結，回傳 null，
+      // 邀請頁顯示「產生中」等快照確認後自動換成正式連結。
+      function validInviteLink(link) {
         if (!link) return null;
-        var m = String(link).match(/[?&]start=join_([^&#]+)/);
-        return (m && m[1] === idStr) ? link : null;
+        var s = String(link).trim();
+        return /^https:\/\/t\.me\/fanfan_split_bot\?start=join_[A-Za-z0-9_-]{16,}$/.test(s) ? s : null;
+      }
+      function isLocalGroup(g) {
+        return !!g && (g.isLocal || /^local-/.test(String(g.id == null ? "" : g.id)));
+      }
+      function inviteLinkForGroup(g) {
+        if (!g || isLocalGroup(g)) return null;
+        return validInviteLink(g.inviteLink);
       }
       function syncInviteLink() {
         S.inviteLink = inviteLinkForGroup(S.group);
@@ -789,6 +793,24 @@
         st.groups = st.groups || [st.group];
         st.totalsByCurrency = (st.totalsByCurrency && typeof st.totalsByCurrency === "object") ? st.totalsByCurrency : {};
         st.personalByCurrency = (st.personalByCurrency && typeof st.personalByCurrency === "object") ? st.personalByCurrency : {};
+        // 群組自己的 inviteLink 為準；快照頂層 inviteLink 是目前群組的，
+        // 群組物件缺連結時用頂層的補上（同 id 的 groups 項目也互相補），
+        // 之後切換群組時連結跟著該群組走。
+        var topInviteLink = validInviteLink(st.inviteLink);
+        if (!inviteLinkForGroup(st.group)) {
+          var sameInList = null;
+          st.groups.forEach(function (g) {
+            if (String(g.id) === String(st.group.id)) sameInList = g;
+          });
+          var fill = (sameInList && validInviteLink(sameInList.inviteLink)) || topInviteLink;
+          if (fill && !isLocalGroup(st.group)) st.group.inviteLink = fill;
+        }
+        st.groups.forEach(function (g) {
+          if (String(g.id) === String(st.group.id) && !validInviteLink(g.inviteLink) &&
+              validInviteLink(st.group.inviteLink)) {
+            g.inviteLink = st.group.inviteLink;
+          }
+        });
         st.inviteLink = inviteLinkForGroup(st.group);
         st.session = st.session || sessionToken || null;
         if (st.session) sessionToken = st.session;
@@ -803,6 +825,7 @@
          快照有同名成員時以快照為準（id 可能不同，會同步修正勾選清單）。 */
       var pendingMembers = [];
       var pendingExpenses = [];
+      var pendingGroups = [];
       function sameGroupId(a, b) { return a == null || b == null || String(a) === String(b); }
       function ensureBalanceRow(name) {
         if (!name) return;
@@ -922,6 +945,103 @@
           if (byId || matches > p.baseline) return false;
           S.expenses.unshift(p.expense);
           applyExpenseEffect(p.expense, 1);
+          return true;
+        });
+      }
+      /* 新建群組同理：optimistic 本機群組（local-xxx）若被還沒包含它的
+         同步快照整包覆蓋，就會「出現一下就消失」。建立時記住本機群組，
+         快照合併時若還沒有同名+同幣別+同用途的正式群組就保留本機群組；
+         出現對應正式群組後移除 pending、以正式群組為準（正看著本機群組
+         時 S.group 換成正式群組，邀請連結也跟著變成正式雜湊連結）。
+         baselineIds 記建立前就存在的同名群組，避免拿舊群組誤認新群組。 */
+      function groupMatchesPending(g, local) {
+        return !!g && !isLocalGroup(g) &&
+          String(g.name || "") === String(local.name || "") &&
+          String(g.currency || "") === String(local.currency || "") &&
+          String(g.purpose || "") === String(local.purpose || "");
+      }
+      function rememberPendingGroup(created) {
+        var baselineIds = {};
+        (S.groups || []).forEach(function (g) {
+          if (String(g.id) !== String(created.id) && groupMatchesPending(g, created)) {
+            baselineIds[String(g.id)] = true;
+          }
+        });
+        if (S.group && String(S.group.id) !== String(created.id) &&
+            groupMatchesPending(S.group, created)) {
+          baselineIds[String(S.group.id)] = true;
+        }
+        pendingGroups = pendingGroups.filter(function (p) {
+          return String(p.group.id) !== String(created.id);
+        });
+        pendingGroups.push({ group: created, baselineIds: baselineIds });
+      }
+      function mergePendingGroups(prevState) {
+        if (!pendingGroups.length) return;
+        var prevGroup = prevState && prevState.group;
+        var claimed = {};
+        pendingGroups = pendingGroups.filter(function (p) {
+          var local = p.group;
+          var formal = null;
+          (S.groups || []).forEach(function (g) {
+            if (formal || claimed[String(g.id)] || p.baselineIds[String(g.id)]) return;
+            if (groupMatchesPending(g, local)) formal = g;
+          });
+          if (!formal && S.group && !claimed[String(S.group.id)] &&
+              !p.baselineIds[String(S.group.id)] && groupMatchesPending(S.group, local)) {
+            formal = S.group;
+          }
+          var viewingLocal = !!(prevGroup && String(prevGroup.id) === String(local.id));
+          if (formal) {
+            claimed[String(formal.id)] = true;
+            if (!(S.groups || []).some(function (g) { return String(g.id) === String(formal.id); })) {
+              S.groups.push(formal);
+            }
+            // 本機群組期間加的成員/支出待確認項目，改掛正式群組 id
+            pendingMembers.forEach(function (m) {
+              if (String(m.groupId) === String(local.id)) m.groupId = formal.id;
+            });
+            pendingExpenses.forEach(function (e) {
+              if (String(e.groupId) === String(local.id)) e.groupId = formal.id;
+            });
+            if (viewingLocal) {
+              var snapshotIsFormal = S.group && String(S.group.id) === String(formal.id);
+              if (!snapshotIsFormal && prevState) {
+                // 快照的成員/支出是別的群組的，保留本機群組的明細，
+                // 只把身分換成正式群組（含正式邀請連結）
+                S.members = prevState.members || S.members;
+                S.expenses = prevState.expenses || [];
+                S.transfers = prevState.transfers || [];
+                S.balances = prevState.balances || [];
+                S.settle = prevState.settle || [];
+                if (prevState.balancesByCurrency) S.balancesByCurrency = prevState.balancesByCurrency;
+                if (prevState.settleByCurrency) S.settleByCurrency = prevState.settleByCurrency;
+                if (prevState.totalsByCurrency) S.totalsByCurrency = prevState.totalsByCurrency;
+                if (prevState.personalByCurrency) S.personalByCurrency = prevState.personalByCurrency;
+              }
+              S.group = formal;
+              syncInviteLink();
+            }
+            return false;
+          }
+          // 快照還沒有正式群組：本機群組保留在清單，不被整包覆蓋弄消失
+          if (!(S.groups || []).some(function (g) { return String(g.id) === String(local.id); })) {
+            S.groups.push(local);
+          }
+          if (viewingLocal && prevState) {
+            // 正看著本機群組：不要被快照拉回舊群組，明細也保留本機的
+            S.members = prevState.members || S.members;
+            S.expenses = prevState.expenses || [];
+            S.transfers = prevState.transfers || [];
+            S.balances = prevState.balances || [];
+            S.settle = prevState.settle || [];
+            if (prevState.balancesByCurrency) S.balancesByCurrency = prevState.balancesByCurrency;
+            if (prevState.settleByCurrency) S.settleByCurrency = prevState.settleByCurrency;
+            if (prevState.totalsByCurrency) S.totalsByCurrency = prevState.totalsByCurrency;
+            if (prevState.personalByCurrency) S.personalByCurrency = prevState.personalByCurrency;
+            S.group = local;
+            syncInviteLink();
+          }
           return true;
         });
       }
@@ -1216,8 +1336,10 @@
         var editingExpense = !!(opts && opts.isSync && typeof currentPage !== "undefined" &&
           currentPage && currentPage.id === "pageAdd");
         var keepGroups = S.groups;
+        var prevState = S;
         S = normalizeState(snap);
         if (!S.groups.length && keepGroups) S.groups = keepGroups;
+        mergePendingGroups(prevState);
         mergePendingMembers();
         initBalances();
         mergePendingExpenses();
@@ -1232,6 +1354,12 @@
             else if (currentPage.id === "pageAdd" && !editingExpense) renderAddForm();
           }
         } else { renderHome(); }
+        // 邀請頁開著時一律重繪：本機群組確認成正式群組後，
+        // 「邀請連結產生中…」要立刻換成正式雜湊連結
+        if (typeof currentPage !== "undefined" && currentPage &&
+            currentPage.id === "pageInvite" && currentPage.classList.contains("open")) {
+          renderMembers();
+        }
         return true;
       }
       // 頁面放穩定網址，後端 tunnel 網址由 URL 參數 api 傳入，api2 為備援；
@@ -1318,6 +1446,9 @@
          成功自動消失，不要一失敗就跳（tunnel 限速造成的慢回應不算斷線）。 */
       var syncInFlight = false, syncQueuedManual = false, lastSyncAt = 0;
       var syncFailCount = 0, syncRetryTimer = null;
+      // 防競態序號：同步請求送出後若有 action 完成，代表那份同步快照
+      // 是 action 之前讀的舊資料，不可覆蓋 action 的結果（新群組會消失）
+      var actionDoneSeq = 0;
       var SYNC_RETRY_DELAYS = [2000, 5000, 10000, 15000];
       function noteSyncSuccess() {
         syncFailCount = 0;
@@ -1347,6 +1478,7 @@
         // 跨網域 tunnel 必須有 bot 發的 session 才呼叫 API（見 apiPost 說明）。
         if (hasApiBase() ? sessionToken : (initData || sessionToken)) {
           apiPost("/api/action", { initData: initData, session: sessionToken, action: action }).then(function (data) {
+            actionDoneSeq++;
             noteSyncSuccess();
             if (applySnapshot(data, action.type)) {
               if (ACTION_TOAST[action.type]) toast(ACTION_TOAST[action.type]);
@@ -1398,8 +1530,18 @@
         syncInFlight = true;
         lastSyncAt = Date.now();
         setRefreshSpinning(true);
+        var syncSeqAtSend = actionDoneSeq;
         apiPost("/api/state", { initData: initData, session: sessionToken }).then(function (data) {
           syncInFlight = false;
+          if (actionDoneSeq !== syncSeqAtSend) {
+            // 同步送出後有 action 完成：這份快照較舊，丟棄並立刻拉新的，
+            // 不可把剛建立的群組等新資料覆蓋掉
+            noteSyncSuccess();
+            lastSyncAt = 0;
+            if (syncQueuedManual) { syncQueuedManual = false; fetchLatestState(true); }
+            else fetchLatestState(false, { retry: true });
+            return;
+          }
           if (applySnapshot(data, null, { isSync: true })) {
             noteSyncSuccess();
             if (manual) toast("已同步最新資料");
@@ -1819,6 +1961,7 @@
         if (fn) fn();
       });
       function removeGroupLocally(g) {
+        pendingGroups = pendingGroups.filter(function (p) { return String(p.group.id) !== String(g.id); });
         pendingMembers = pendingMembers.filter(function (p) { return !sameGroupId(p.groupId, g.id); });
         pendingExpenses = pendingExpenses.filter(function (p) { return !sameGroupId(p.groupId, g.id); });
         S.groups = (S.groups || []).filter(function (x) { return String(x.id) !== String(g.id); });
@@ -2573,8 +2716,10 @@
           purpose: newGroup.purpose, isCreator: true, memberCount: 1, isLocal: true,
           expenses: [], transfers: [], balances: [], settle: [],
           members: S.me ? [S.me] : [] };
+        // 記住待確認的本機群組，同步快照還沒包含它時不可被覆蓋消失
+        rememberPendingGroup(created);
         S.groups.push(created);
-        // 本機新群組還沒有正式 id，邀請連結先清空，不沿用舊群組的
+        // 本機新群組還沒有正式邀請連結，先清空不沿用舊群組的
         S.inviteLink = inviteLinkForGroup(created);
         document.getElementById("newGroupName").value = "";
         closePages();
@@ -2590,9 +2735,14 @@
       }
       function renderMembers() {
         var link = currentInviteLink();
-        document.getElementById("inviteLinkBox").style.display = link ? "" : "none";
-        document.getElementById("inviteFallback").style.display = link ? "none" : "";
-        if (link) document.getElementById("inviteLinkText").textContent = link;
+        // 連結區塊永遠顯示：有正式雜湊連結就顯示連結+複製/分享；
+        // 本機群組（還沒正式 id）顯示「產生中」並停用按鈕，
+        // 等快照確認後 applySnapshot 會重繪成正式連結
+        document.getElementById("inviteLinkBox").style.display = "";
+        document.getElementById("inviteFallback").style.display = "none";
+        document.getElementById("inviteLinkText").textContent = link || "邀請連結產生中…";
+        document.getElementById("copyInvite").disabled = !link;
+        document.getElementById("shareInvite").disabled = !link;
         document.getElementById("memberList").innerHTML = S.members.map(function (m) {
           var tgTag = m.username ? "@" + m.username
             : ((m.telegramId || m.tgId || m.telegram_id) ? "已綁定 TG"
