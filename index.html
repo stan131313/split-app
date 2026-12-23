@@ -1380,8 +1380,7 @@
       }
       // 頁面放穩定網址，後端 tunnel 網址由 URL 參數 api 傳入，api2 為備援；
       // 沒有 api 參數時走相對路徑（同源 /api/*）。
-      // 安全：api/api2 只接受自家 tunnel 供應商的 https 網址
-      // （serveo / cloudflared quick tunnel / localhost.run），其他任意
+      // 安全：api/api2 只接受自家 Oracle VM 的固定 https 網址，其他任意
       // 網址一律忽略，避免偽造連結把 session / initData 送到陌生主機。
       function parseApiParam(name) {
         try {
@@ -1389,9 +1388,7 @@
           if (!raw) return "";
           var u = new URL(raw);
           var host = u.hostname.toLowerCase();
-          var tunnelHost = /\.serveousercontent\.com$/.test(host) ||
-            /\.trycloudflare\.com$/.test(host) ||
-            /\.app\.lhr\.life$/.test(host);
+          var tunnelHost = host === "131-186-37-231.sslip.io";
           if (u.protocol === "https:" && tunnelHost &&
               !u.username && !u.password &&
               (!u.port || u.port === "443") &&
