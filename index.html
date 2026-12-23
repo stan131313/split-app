@@ -462,6 +462,13 @@
       .alloc-summary.ok { background: var(--transfer-bg); color: var(--green-dark); }
       @media (prefers-color-scheme: dark) { .alloc-summary { background: #33270e; color: #f5c86b; } .alloc-summary.ok { color: #7ee2a0; } }
       .primary[disabled] { opacity: .45; box-shadow: none; }
+      .form-error {
+        display: none; margin-top: 18px; padding: 13px 16px; border-radius: 14px;
+        background: #fdecea; color: #b3261e; font-size: 15px; font-weight: 700; line-height: 1.6;
+      }
+      .form-error.show { display: block; }
+      @media (prefers-color-scheme: dark) { .form-error { background: #3a1a17; color: #ffb4ab; } }
+      .delete-btn[disabled] { opacity: .45; }
       .expense .split-detail { font-size: 13px; color: var(--muted); margin-top: 3px; line-height: 1.55; overflow-wrap: anywhere; }
       .expense .main { min-width: 0; }
       .cur-head { font-size: 15px; font-weight: 800; margin: 26px 0 2px; }
@@ -604,6 +611,7 @@
           <div class="alloc-summary" id="allocSummary" role="status"></div>
         </div>
 
+        <div class="form-error" id="expenseError" role="alert"></div>
         <button class="primary" id="saveExpense" type="button">儲存支出</button>
         <button class="delete-btn" id="deleteExpense" type="button" style="display:none">刪除這筆支出</button>
       </div>
@@ -887,11 +895,24 @@
           payer ? payer.name : memberName(e.payer), e.currency || "",
           e.shares ? JSON.stringify(e.shares) : "", pays].join("|");
       }
-      function rememberPendingExpense(local, groupId) {
+      function rememberPendingExpense(local, groupId, actionId) {
+        // 同一 actionId / 同一本機列只保留一筆，重送或重複點擊不可變兩筆
+        pendingExpenses = pendingExpenses.filter(function (p) {
+          if (actionId && p.actionId === actionId) return false;
+          return String(p.expense.id) !== String(local.id);
+        });
         var sig = expenseSignature(local);
         var baseline = S.expenses.filter(function (e) { return expenseSignature(e) === sig; }).length;
         pendingExpenses.push({ expense: local, groupId: groupId != null ? groupId : (S.group && S.group.id),
-          signature: sig, baseline: baseline });
+          signature: sig, baseline: baseline, actionId: actionId || local.actionId || null,
+          createdAt: Date.now(), settled: false });
+      }
+      function removePendingExpense(actionId, localId) {
+        pendingExpenses = pendingExpenses.filter(function (p) {
+          if (actionId && p.actionId === actionId) return false;
+          if (localId != null && String(p.expense.id) === String(localId)) return false;
+          return true;
+        });
       }
       function remapDraftIds(idMap) {
         if (typeof draft === "undefined" || !draft) return;
@@ -938,23 +959,7 @@
           });
         }
       }
-      function mergePendingMembers() {
-        var idMap = {};
-        pendingMembers = pendingMembers.filter(function (p) {
-          if (!sameGroupId(p.groupId, S.group && S.group.id)) return true;
-          var found = null;
-          S.members.forEach(function (m) { if (m.name === p.name) found = m; });
-          if (found) {
-            if (String(found.id) !== String(p.id)) idMap[p.id] = found.id;
-            ensureBalanceRow(found.name);
-            addToDraftSplit(found.id);
-            return false;
-          }
-          S.members.push({ id: p.id, name: p.name, virtual: true });
-          ensureBalanceRow(p.name);
-          addToDraftSplit(p.id);
-          return true;
-        });
+      function remapPendingExpenseIds(idMap) {
         pendingExpenses.forEach(function (p) {
           var e = p.expense;
           if (e.payerId != null && idMap[e.payerId] != null) e.payerId = idMap[e.payerId];
@@ -977,15 +982,50 @@
             e.shares = remapped;
           }
         });
+      }
+      function mergePendingMembers() {
+        var idMap = {};
+        pendingMembers = pendingMembers.filter(function (p) {
+          if (!sameGroupId(p.groupId, S.group && S.group.id)) return true;
+          var found = null;
+          S.members.forEach(function (m) { if (m.name === p.name) found = m; });
+          if (found) {
+            if (String(found.id) !== String(p.id)) idMap[p.id] = found.id;
+            ensureBalanceRow(found.name);
+            addToDraftSplit(found.id);
+            return false;
+          }
+          S.members.push({ id: p.id, name: p.name, virtual: true });
+          ensureBalanceRow(p.name);
+          addToDraftSplit(p.id);
+          return true;
+        });
+        remapPendingExpenseIds(idMap);
         remapDraftIds(idMap);
         syncMemberCount();
       }
-      function mergePendingExpenses() {
+      function mergePendingExpenses(authoritative) {
+        var seenAction = {}, seenLocal = {};
         pendingExpenses = pendingExpenses.filter(function (p) {
+          // 同一 actionId / 本機列去重，只留一筆
+          if (p.actionId) {
+            if (seenAction[p.actionId]) return false;
+            seenAction[p.actionId] = true;
+          }
+          if (seenLocal[String(p.expense.id)]) return false;
+          seenLocal[String(p.expense.id)] = true;
           if (!sameGroupId(p.groupId, S.group && S.group.id)) return true;
-          var byId = S.expenses.some(function (e) { return String(e.id) === String(p.expense.id); });
+          var byId = S.expenses.some(function (e) {
+            return String(e.id) === String(p.expense.id) ||
+              (p.actionId && e.actionId === p.actionId);
+          });
           var matches = S.expenses.filter(function (e) { return expenseSignature(e) === p.signature; }).length;
           if (byId || matches > p.baseline) return false;
+          /* 手動重新整理是權威快照：已送出完成（settled）卻不在快照裡的
+             本機列是假資料（後端沒記錄），以伺服器為準移除，不可每次
+             同步又塞回來。還在送出中的列先保留，避免閃爍消失；
+             sendData 模式無回應，超過 2 分鐘仍不在快照也視為假列移除。 */
+          if (authoritative && (p.settled || Date.now() - (p.createdAt || 0) > 120000)) return false;
           S.expenses.unshift(p.expense);
           applyExpenseEffect(p.expense, 1);
           return true;
@@ -1457,9 +1497,25 @@
         S = normalizeState(snap);
         if (!S.groups.length && keepGroups) S.groups = keepGroups;
         mergePendingGroups(prevState);
+        /* 成員 id 換正式 id 時（本機樂觀成員被快照確認），表單 draft 與
+           待確認支出裡的舊 local id 要依姓名換成正式 id，否則儲存時
+           送出 local-xxx 被後端 400 拒絕。 */
+        if (prevState && prevState.group && S.group &&
+            String(prevState.group.id) === String(S.group.id)) {
+          var memberIdMap = {};
+          (prevState.members || []).forEach(function (m) {
+            var found = null;
+            S.members.forEach(function (x) { if (x.name === m.name) found = x; });
+            if (found && String(found.id) !== String(m.id)) memberIdMap[m.id] = found.id;
+          });
+          if (Object.keys(memberIdMap).length) {
+            remapPendingExpenseIds(memberIdMap);
+            remapDraftIds(memberIdMap);
+          }
+        }
         mergePendingMembers();
         initBalances();
-        mergePendingExpenses();
+        mergePendingExpenses(!!(opts && opts.authoritative));
         var inviteOpen = !!(typeof currentPage !== "undefined" && currentPage &&
           currentPage.id === "pageInvite" && currentPage.classList.contains("open"));
         if (actionType === "switch_group") { showDetail(); }
@@ -1599,12 +1655,18 @@
               body: payload,
               signal: ctrl ? ctrl.signal : undefined
             }).then(function (res) {
-              if (!res.ok) {
-                var err = new Error("HTTP " + res.status);
-                err.status = res.status;
-                throw err;
-              }
-              return res.json();
+              // 後端錯誤（400 驗證失敗等）body 帶 {ok:false,error:"⚠️ …"}，
+              // 必須把訊息帶出來顯示，不可只丟 HTTP 狀態把原因吞掉
+              return res.json().catch(function () { return null; }).then(function (data) {
+                if (!res.ok || (data && data.ok === false)) {
+                  var err = new Error((data && (data.error || data.message)) ||
+                    ("HTTP " + res.status));
+                  err.status = res.status;
+                  err.data = data;
+                  throw err;
+                }
+                return data;
+              });
             }).then(function (data) {
               succeed(idx, data);
             }, function (err) {
@@ -1707,30 +1769,63 @@
         return true;
       }
       var actionIdCounter = 0;
-      function sendAction(action) {
-        // 每個 action 帶唯一 actionId：apiPost 競速重送與失敗後
-        // fallback sendData 都用同一個，後端冪等去重不重複執行
-        action = Object.assign({}, action, {
-          actionId: Date.now().toString(36) + "-" + (++actionIdCounter).toString(36) +
-            "-" + Math.floor(Math.random() * 1e9).toString(36)
-        });
-        // 有 initData 或 session 就走後端 API 同步（外面 Open 按鈕開也能同步），失敗才 fallback sendData。
+      function genActionId() {
+        return Date.now().toString(36) + "-" + (++actionIdCounter).toString(36) +
+          "-" + Math.floor(Math.random() * 1e9).toString(36);
+      }
+      function canUseApiTransport() {
+        return !!(hasApiBase() ? sessionToken : (initData || sessionToken));
+      }
+      function actionErrorMessage(err) {
+        var msg = err && err.message ? String(err.message).replace(/^⚠️\s*/, "") : "";
+        if (err && err.status === 401) return "驗證失敗，請回 bot 傳 /start 重新開啟 App";
+        if (msg && !/^HTTP \d+$/.test(msg)) return msg;
+        if (err && err.status) return "後端拒絕這次操作（HTTP " + err.status + "），請修正後再試一次";
+        return "連線失敗，操作還沒完成，請檢查網路後再試一次";
+      }
+      /* 送出 action，回傳 Promise<{ok, transport, message?, error?}>。
+         opts.onSuccess(data, applied) / opts.onError(err, message) / opts.quiet。
+         關鍵修正：API 已送出後失敗（尤其 400 驗證失敗）不可再 fallback
+         sendData——那會把同一個無效 action 再執行一次、錯誤訊息被吞掉，
+         樂觀列還留在畫面假裝成功，使用者再送一次就變兩筆假資料。
+         sendData 只在完全沒有 API 通道時當主要傳輸。 */
+      function sendAction(action, opts) {
+        opts = opts || {};
+        // 每個 action 帶唯一 actionId：apiPost 競速重送用同一個，
+        // 後端冪等去重不重複執行；呼叫端可傳入既有 actionId 重試同一筆
+        if (!action.actionId) action = Object.assign({}, action, { actionId: genActionId() });
+        // 有 initData 或 session 就走後端 API 同步（外面 Open 按鈕開也能同步）。
         // 跨網域 tunnel 必須有 bot 發的 session 才呼叫 API（見 apiPost 說明）。
-        if (hasApiBase() ? sessionToken : (initData || sessionToken)) {
-          apiPost("/api/action", { initData: initData, session: sessionToken, action: action }).then(function (data) {
+        if (canUseApiTransport()) {
+          return apiPost("/api/action", { initData: initData, session: sessionToken, action: action }).then(function (data) {
             actionDoneSeq++;
             noteSyncSuccess();
+            pendingExpenses.forEach(function (p) {
+              if (p.actionId === action.actionId) p.settled = true;
+            });
             // 連結先套用（邀請頁立刻顯示），快照套用後再套一次，
             // 避免快照還沒帶連結時把剛顯示的正式連結蓋掉
             applyInviteLinkFromResponse(data, action);
+            // 成功回應的快照含正式列：先移除同 actionId 的樂觀列，
+            // 避免快照列 + pending 列同時出現變兩筆
+            if (action.type === "add_expense" && unwrapSnapshot(data)) {
+              removePendingExpense(action.actionId);
+            }
             var applied = applySnapshot(data, action.type);
             applyInviteLinkFromResponse(data, action);
-            if (ACTION_TOAST[action.type]) toast(ACTION_TOAST[action.type]);
-            return applied;
-          }).catch(function () { sendViaTelegram(action); });
-          return;
+            if (ACTION_TOAST[action.type] && !opts.quiet) toast(ACTION_TOAST[action.type]);
+            if (opts.onSuccess) opts.onSuccess(data, applied);
+            return { ok: true, transport: "api", data: data, action: action };
+          }).catch(function (err) {
+            var message = actionErrorMessage(err);
+            if (opts.onError) opts.onError(err, message);
+            else toast(message);
+            return { ok: false, transport: "api", error: err, message: message, action: action };
+          });
         }
         sendViaTelegram(action);
+        if (opts.onSuccess) opts.onSuccess(null, false);
+        return Promise.resolve({ ok: true, transport: inTG ? "telegram" : "preview", action: action });
       }
       function sendViaTelegram(action) {
         var payload = JSON.stringify(action);
@@ -1753,6 +1848,7 @@
         var btn = document.getElementById("refreshBtn");
         if (btn) btn.classList.toggle("spinning", !!on);
       }
+      var syncPromise = null;
       function fetchLatestState(manual, opts) {
         opts = opts || {};
         if (!canSync()) {
@@ -1760,15 +1856,20 @@
           // 完全沒有後端資訊是預覽模式，不顯示連線中斷。
           if (hasApiBase()) setSyncBanner(true);
           else if (manual) toast("預覽模式無法同步，請從 Telegram 開啟");
-          return;
+          return Promise.resolve(false);
         }
-        if (syncInFlight) { if (manual) syncQueuedManual = true; return; }
+        if (syncInFlight) {
+          if (manual) syncQueuedManual = true;
+          return syncPromise || Promise.resolve(false);
+        }
         // 已排自動重試時，一般觸發（輪詢/回前景）不要插隊打亂重試節奏；
-        // 手動重新整理則取消等待、立刻試。
-        if (syncRetryTimer && !manual && !opts.retry) return;
-        if (manual && syncRetryTimer) { clearTimeout(syncRetryTimer); syncRetryTimer = null; }
-        // 自動觸發太頻繁時略過；手動與自動重試不受 4 秒節流影響
-        if (!manual && !opts.retry && Date.now() - lastSyncAt < 4000) return;
+        // 手動重新整理（或儲存前強制同步）則取消等待、立刻試。
+        if (syncRetryTimer && !manual && !opts.retry && !opts.force) return Promise.resolve(false);
+        if ((manual || opts.force) && syncRetryTimer) { clearTimeout(syncRetryTimer); syncRetryTimer = null; }
+        // 自動觸發太頻繁時略過；手動、自動重試與強制同步不受 4 秒節流影響
+        if (!manual && !opts.retry && !opts.force && Date.now() - lastSyncAt < 4000) {
+          return Promise.resolve(false);
+        }
         syncInFlight = true;
         lastSyncAt = Date.now();
         setRefreshSpinning(true);
@@ -1781,29 +1882,33 @@
         if (currentGroupId != null && /^\d+$/.test(String(currentGroupId))) {
           stateBody.groupId = Number(currentGroupId);
         }
-        apiPost("/api/state", stateBody).then(function (data) {
+        syncPromise = apiPost("/api/state", stateBody).then(function (data) {
           syncInFlight = false;
           if (actionDoneSeq !== syncSeqAtSend) {
             // 同步送出後有 action 完成：這份快照較舊，丟棄並立刻拉新的，
             // 不可把剛建立的群組等新資料覆蓋掉
             noteSyncSuccess();
             lastSyncAt = 0;
-            if (syncQueuedManual) { syncQueuedManual = false; fetchLatestState(true); }
-            else fetchLatestState(false, { retry: true });
-            return;
+            if (syncQueuedManual) { syncQueuedManual = false; return fetchLatestState(true); }
+            return fetchLatestState(false, { retry: true });
           }
-          if (applySnapshot(data, null, { isSync: true })) {
+          // 手動重新整理 = 權威快照：不在快照裡的已完成樂觀列視為假資料移除
+          var applied = applySnapshot(data, null, { isSync: true, authoritative: !!manual });
+          if (applied) {
             noteSyncSuccess();
             if (manual) toast("已同步最新資料");
           } else {
             noteSyncFailure(manual);
           }
-          if (syncQueuedManual) { syncQueuedManual = false; fetchLatestState(true); }
+          if (syncQueuedManual) { syncQueuedManual = false; return fetchLatestState(true); }
+          return applied;
         }).catch(function () {
           syncInFlight = false;
           noteSyncFailure(manual);
-          if (syncQueuedManual) { syncQueuedManual = false; fetchLatestState(true); }
+          if (syncQueuedManual) { syncQueuedManual = false; return fetchLatestState(true); }
+          return false;
         });
+        return syncPromise;
       }
       document.getElementById("modalClose").addEventListener("click", function () {
         document.getElementById("modalMask").classList.remove("open");
@@ -2237,8 +2342,13 @@
         askConfirm("退出「" + g.name + "」？",
           "退出後你將不再是這個群組的成員，也看不到它的帳本。", "退出群組", function () {
             removeGroupLocally(g);
-            sendAction({ type: "leave_group", groupId: g.id });
-            if (!inTG) toast("已退出「" + g.name + "」（預覽模式）");
+            sendAction({ type: "leave_group", groupId: g.id }, {
+              onError: function (err, message) {
+                toast(message + "（還沒退出，正在重新同步）");
+                fetchLatestState(false, { force: true });
+              }
+            });
+            if (!inTG && !canUseApiTransport()) toast("已退出「" + g.name + "」（預覽模式）");
           });
       });
       document.getElementById("sheetDelete").addEventListener("click", function () {
@@ -2248,8 +2358,13 @@
         askConfirm("刪除「" + g.name + "」？",
           "整個群組和所有支出紀錄都會被刪除，無法復原。", "刪除群組", function () {
             removeGroupLocally(g);
-            sendAction({ type: "delete_group", groupId: g.id });
-            if (!inTG) toast("已刪除「" + g.name + "」（預覽模式）");
+            sendAction({ type: "delete_group", groupId: g.id }, {
+              onError: function (err, message) {
+                toast(message + "（還沒刪除，正在重新同步）");
+                fetchLatestState(false, { force: true });
+              }
+            });
+            if (!inTG && !canUseApiTransport()) toast("已刪除「" + g.name + "」（預覽模式）");
           });
       });
 
@@ -2271,7 +2386,15 @@
         btn.addEventListener("click", function () { openPage(btn.getAttribute("data-open")); });
       });
       document.querySelectorAll("[data-close]").forEach(function (btn) {
-        btn.addEventListener("click", closePages);
+        btn.addEventListener("click", function () {
+          // 支出送出中不可離開表單：失敗時輸入要保留在原地修正
+          if (typeof savingExpense !== "undefined" && savingExpense &&
+              currentPage && currentPage.id === "pageAdd") {
+            toast("儲存中，請稍候…");
+            return;
+          }
+          closePages();
+        });
       });
 
       /* ================= 搜尋 ================= */
@@ -2331,7 +2454,40 @@
       var EXPENSE_CURRENCIES = ["TWD", "JPY", "KRW", "USD", "EUR", "THB"];
       var draft = { category: "餐飲", payerId: null, splitIds: [], editingId: null,
         splitMode: "equal", currency: null, shares: {}, lockedShares: {},
-        customSplitChanged: false, payments: {}, paymentIds: [] };
+        customSplitChanged: false, payments: {}, paymentIds: [],
+        retryActionId: null, retryFingerprint: null };
+      var savingExpense = false;
+      // 後端只接受正式數字 id；本機樂觀成員/群組的 local-xxx id 送出去
+      // 會被 400 拒絕（自訂分攤/出錢明細格式不正確、找不到付款人）
+      function numericId(v) {
+        var n = Number(v);
+        return (isFinite(n) && Math.floor(n) === n && n > 0) ? n : null;
+      }
+      function showExpenseError(msg) {
+        var box = document.getElementById("expenseError");
+        box.textContent = msg;
+        box.classList.add("show");
+        toast(msg);
+      }
+      function clearExpenseError() {
+        var box = document.getElementById("expenseError");
+        box.textContent = "";
+        box.classList.remove("show");
+      }
+      function setSavingExpense(on) {
+        savingExpense = !!on;
+        var save = document.getElementById("saveExpense");
+        var del = document.getElementById("deleteExpense");
+        if (on) {
+          save.setAttribute("disabled", "");
+          save.textContent = "儲存中…";
+          del.setAttribute("disabled", "");
+        } else {
+          del.removeAttribute("disabled");
+          save.textContent = draft.editingId != null ? "更新支出" : "儲存支出";
+          updatePerPerson(); // 依分帳模式決定儲存鈕是否可用
+        }
+      }
 
       function resetDraft() {
         draft.category = "餐飲";
@@ -2347,6 +2503,9 @@
         draft.payments = {};
         draft.paymentIds = draft.payerId != null ? [draft.payerId] : [];
         draft.splitIds = S.members.map(function (m) { return m.id; });
+        draft.retryActionId = null;
+        draft.retryFingerprint = null;
+        clearExpenseError();
         document.getElementById("descInput").value = "";
         document.getElementById("amountSym").textContent = sym(draft.currency);
         document.getElementById("addTitle").textContent = "新增支出";
@@ -2385,6 +2544,9 @@
             var m = findMember(k); return m ? m.id : k;
           });
         }
+        draft.retryActionId = null;
+        draft.retryFingerprint = null;
+        clearExpenseError();
         document.getElementById("descInput").value = e.desc || "";
         document.getElementById("amountSym").textContent = sym(draft.currency);
         document.getElementById("addTitle").textContent = "編輯支出";
@@ -2464,8 +2626,8 @@
             "，超出 " + money(-diff, cur);
         }
         var save = document.getElementById("saveExpense");
-        if (draft.splitMode === "custom") save.setAttribute("disabled", "");
-        if (ok) save.removeAttribute("disabled");
+        if (draft.splitMode === "custom" || savingExpense) save.setAttribute("disabled", "");
+        if (ok && !savingExpense) save.removeAttribute("disabled");
         return ok;
       }
       /* 自訂金額自動分配：手動輸入過的人視為鎖定，不被自動改；
@@ -2552,7 +2714,7 @@
           updateAllocSummary();
           return;
         }
-        document.getElementById("saveExpense").removeAttribute("disabled");
+        if (!savingExpense) document.getElementById("saveExpense").removeAttribute("disabled");
         var n = draft.splitIds.length;
         var per = n && amount ? amount / n : 0;
         document.getElementById("perPerson").textContent =
@@ -2767,7 +2929,12 @@
         requestAnimationFrame(focusFirstPaymentInput);
       });
 
-      document.getElementById("saveExpense").addEventListener("click", function () {
+      /* 儲存支出：先驗證 payload 再樂觀新增，表單等後端回應才關閉。
+         後端拒絕（400）或連線失敗時移除樂觀列、顯示後端錯誤訊息、
+         表單輸入原地保留修正，不假裝成功、不產生假重複列。 */
+      function attemptSaveExpense(recovered) {
+        if (savingExpense) return;
+        clearExpenseError();
         // 總金額 = 出錢總和；payments 只帶有勾選且金額 > 0 的人
         var payments = draftPayments();
         var amount = draftAmount();
@@ -2804,65 +2971,237 @@
           ? S.members.filter(function (m) { return String(m.id) === String(topPay.memberId); })[0]
           : null;
         if (payer) draft.payerId = payer.id;
-        var meIn = S.me && splitIds.some(function (id) { return String(id) === String(S.me.id); });
+
+        /* payload 正規化與驗證（送出前擋下後端會 400 的格式）：
+           groupId/payerId/payments.memberId/splitWith/shares key 全轉正式
+           數字 id；payments 總和 = amount、shares 總和 = amount 且只帶 >0、
+           custom 時 splitWith 與 shares 成員一致。 */
+        var groupId = numericId(S.group && S.group.id);
+        var localNames = [];
+        function checkedId(id) {
+          var n = numericId(id);
+          if (n == null) {
+            var m = findMember(id);
+            if (!m) {
+              // 舊 local id 已不在成員列表：用待確認成員紀錄的姓名找正式成員
+              var pend = pendingMembers.filter(function (p) {
+                return String(p.id) === String(id);
+              })[0];
+              if (pend) m = S.members.filter(function (x) { return x.name === pend.name; })[0];
+              if (m) n = numericId(m.id);
+            }
+            if (n == null) {
+              var name = m ? m.name : String(id);
+              if (localNames.indexOf(name) < 0) localNames.push(name);
+            }
+          }
+          return n;
+        }
+        var payerId = checkedId(payer ? payer.id : draft.payerId);
+        var normPayments = payments.map(function (pay) {
+          return { memberId: checkedId(pay.memberId), name: pay.name, amount: round2(pay.amount) };
+        });
+        var normSplitIds = [];
+        splitIds.forEach(function (id) {
+          var n = checkedId(id);
+          if (n != null && normSplitIds.indexOf(n) < 0) normSplitIds.push(n);
+        });
+        var normShares = null;
+        if (shares) {
+          normShares = {};
+          Object.keys(shares).forEach(function (k) {
+            var n = checkedId(k);
+            if (n != null && shares[k] > 0) normShares[n] = round2(shares[k]);
+          });
+          // custom：splitWith 以 shares 成員為準，兩邊一致
+          normSplitIds = Object.keys(normShares).map(function (k) { return Number(k); });
+        }
+        if (groupId == null || payerId == null || localNames.length ||
+            normPayments.some(function (pay) { return pay.memberId == null; })) {
+          /* 本機樂觀群組/成員還沒拿到正式 id：直接送 local-xxx 後端必 400。
+             先強制同步一次；成員仍是本機 id 就重送 add_member 再同步，
+             draft 的 id 會被 mergePendingMembers 換成正式 id 後自動重試。
+             仍不行就停在表單顯示原因，不新增假列。 */
+          if (!recovered && canUseApiTransport()) {
+            setSavingExpense(true);
+            toast("成員/群組同步中…");
+            fetchLatestState(false, { force: true }).then(function () {
+              var gid = numericId(S.group && S.group.id);
+              var stillLocal = S.members.filter(function (m) {
+                return numericId(m.id) == null && localNames.indexOf(m.name) >= 0;
+              });
+              var chain = Promise.resolve();
+              if (gid != null) {
+                stillLocal.forEach(function (m) {
+                  chain = chain.then(function () {
+                    return sendAction({ type: "add_member", groupId: gid, name: m.name },
+                      { quiet: true, onError: function () {} });
+                  });
+                });
+              }
+              return chain.then(function () {
+                return fetchLatestState(false, { force: true });
+              });
+            }).then(function () {
+              setSavingExpense(false);
+              attemptSaveExpense(true);
+            });
+            return;
+          }
+          showExpenseError(groupId == null
+            ? "群組還在建立同步中，這筆還沒儲存。請稍候再按一次儲存，或回首頁重新進入群組。"
+            : "成員「" + localNames.join("、") + "」還沒同步完成，這筆還沒儲存。請稍候再按一次儲存。");
+          return;
+        }
+        var payTotal = round2(normPayments.reduce(function (acc, pay) { return acc + pay.amount; }, 0));
+        if (Math.abs(payTotal - amount) > 0.005) {
+          showExpenseError("出錢總和 " + money(payTotal, cur) + " 與總額 " + money(amount, cur) + " 不符，請調整。");
+          return;
+        }
+        if (normShares) {
+          var shareTotal = round2(Object.keys(normShares).reduce(function (acc, k) {
+            return acc + normShares[k];
+          }, 0));
+          if (!Object.keys(normShares).length || Math.abs(shareTotal - amount) > 0.005) {
+            showExpenseError("自訂分攤總和 " + money(shareTotal, cur) + " 與總額 " + money(amount, cur) + " 不符，請調整。");
+            return;
+          }
+        }
+        if (!normSplitIds.length) { toast("至少勾選一位分帳對象"); return; }
+        splitIds = normSplitIds;
+        shares = normShares;
+        payments = normPayments;
+
+        var meId = S.me ? numericId(S.me.id) : null;
+        var meIn = meId != null && splitIds.indexOf(meId) >= 0;
         var myShare = shares
-          ? (S.me && shares[S.me.id] != null ? shares[S.me.id] : 0)
+          ? (meId != null && shares[meId] != null ? shares[meId] : 0)
           : (meIn ? round2(amount / splitIds.length) : 0);
         var fields = {
           desc: desc, amount: amount, currency: cur,
-          category: draft.category, payer: payer ? payer.id : draft.payerId,
-          payerId: payer ? payer.id : draft.payerId, splitWith: splitIds.slice(),
+          category: draft.category, payer: payerId,
+          payerId: payerId, splitWith: splitIds.slice(),
           splitMode: draft.splitMode, shares: shares,
           payments: payments.map(function (pay) {
             return { memberId: pay.memberId, amount: pay.amount };
           })
         };
+        var isEdit = draft.editingId != null;
+        var editingId = isEdit ? numericId(draft.editingId) : null;
+        if (isEdit && editingId == null) {
+          showExpenseError("這筆支出還沒同步完成，無法編輯。請重新整理後再試。");
+          return;
+        }
+        /* 同一筆重試沿用同一 actionId（後端冪等去重）：連線失敗不確定
+           後端是否已記錄時，重按儲存不會變兩筆；內容改過或後端明確
+           拒絕（4xx）就換新 actionId。 */
+        var fingerprint = JSON.stringify([isEdit ? "edit_expense" : "add_expense",
+          groupId, editingId, fields]);
+        var actionId = (draft.retryActionId && draft.retryFingerprint === fingerprint)
+          ? draft.retryActionId : genActionId();
         var local = {
-          desc: desc, payer: payer ? payer.name : "", payerId: fields.payerId,
+          desc: desc, payer: payer ? payer.name : "", payerId: payerId,
           amount: amount, originalAmount: amount, currency: cur, category: draft.category,
-          splitWith: splitIds.slice(), myShare: myShare,
+          splitWith: splitIds.slice(), myShare: myShare, actionId: actionId,
           payments: payments.map(function (pay) {
             return { memberId: pay.memberId, name: pay.name, amount: pay.amount };
           })
         };
         if (shares) local.shares = shares;
-        if (draft.editingId != null) {
-          var idx = S.expenses.findIndex(function (x) { return String(x.id) === String(draft.editingId); });
-          var old = idx >= 0 ? S.expenses[idx] : null;
+
+        var old = null, oldIdx = -1;
+        if (isEdit) {
+          oldIdx = S.expenses.findIndex(function (x) { return String(x.id) === String(editingId); });
+          old = oldIdx >= 0 ? S.expenses[oldIdx] : null;
           if (old) applyExpenseEffect(old, -1);
-          local.id = draft.editingId;
+          local.id = editingId;
           local.date = old ? old.date : new Date().toISOString().slice(0, 10);
-          if (idx >= 0) S.expenses[idx] = local; else S.expenses.unshift(local);
-          applyExpenseEffect(local, 1);
-          renderHeader(); renderList();
-          closePages();
-          sendAction(Object.assign({ type: "edit_expense", groupId: S.group.id, expenseId: draft.editingId }, fields));
-          if (!inTG) toast("已更新支出（預覽模式）");
+          if (oldIdx >= 0) S.expenses[oldIdx] = local; else S.expenses.unshift(local);
         } else {
           local.id = uid();
           local.date = new Date().toISOString().slice(0, 10);
-          rememberPendingExpense(local, S.group.id);
+          rememberPendingExpense(local, groupId, actionId);
+          // 同一 actionId 的舊樂觀列先移除，畫面只留一筆
+          S.expenses = S.expenses.filter(function (e) { return e.actionId !== actionId; });
           S.expenses.unshift(local);
-          applyExpenseEffect(local, 1);
-          renderHeader(); renderList();
-          closePages();
-          sendAction(Object.assign({ type: "add_expense", groupId: S.group.id }, fields));
-          if (!inTG) toast("已加入列表（預覽模式）");
         }
+        applyExpenseEffect(local, 1);
+        renderHeader(); renderList();
+        setSavingExpense(true);
+        var action = Object.assign(
+          { type: isEdit ? "edit_expense" : "add_expense", groupId: groupId, actionId: actionId },
+          isEdit ? { expenseId: editingId } : {}, fields);
+        sendAction(action, {
+          onSuccess: function () {
+            draft.retryActionId = null;
+            draft.retryFingerprint = null;
+            setSavingExpense(false);
+            clearExpenseError();
+            closePages();
+            if (!inTG && !canUseApiTransport()) {
+              toast(isEdit ? "已更新支出（預覽模式）" : "已加入列表（預覽模式）");
+            }
+          },
+          onError: function (err, message) {
+            // 回滾樂觀列：移除假列、結餘扣回，表單保留輸入原地修正
+            removePendingExpense(actionId, local.id);
+            var idx = S.expenses.findIndex(function (x) { return x === local; });
+            if (idx >= 0) {
+              applyExpenseEffect(local, -1);
+              if (isEdit && old) {
+                S.expenses[idx] = old;
+                applyExpenseEffect(old, 1);
+              } else {
+                S.expenses.splice(idx, 1);
+              }
+            }
+            renderHeader(); renderList();
+            if (err && err.status >= 400 && err.status < 500) {
+              // 後端明確拒絕、確定沒記錄：下次修正後用新 actionId
+              draft.retryActionId = null;
+              draft.retryFingerprint = null;
+            } else {
+              // 連線失敗不確定是否已記錄：同內容重試沿用 actionId 去重
+              draft.retryActionId = actionId;
+              draft.retryFingerprint = fingerprint;
+            }
+            setSavingExpense(false);
+            showExpenseError(message + "（這筆還沒儲存，輸入已保留，修正後再按儲存）");
+          }
+        });
+      }
+      document.getElementById("saveExpense").addEventListener("click", function () {
+        attemptSaveExpense(false);
       });
       document.getElementById("deleteExpense").addEventListener("click", function () {
-        if (draft.editingId == null) return;
+        if (draft.editingId == null || savingExpense) return;
         var id = draft.editingId;
         askConfirm("刪除這筆支出？", "刪除後結餘會重新計算，無法復原。", "刪除支出", function () {
+          if (savingExpense) return;
           var idx = S.expenses.findIndex(function (x) { return String(x.id) === String(id); });
-          if (idx >= 0) {
-            applyExpenseEffect(S.expenses[idx], -1);
+          var removed = idx >= 0 ? S.expenses[idx] : null;
+          if (removed) {
+            applyExpenseEffect(removed, -1);
             S.expenses.splice(idx, 1);
           }
           renderHeader(); renderList();
-          closePages();
-          sendAction({ type: "delete_expense", groupId: S.group.id, expenseId: id });
-          if (!inTG) toast("已刪除支出（預覽模式）");
+          setSavingExpense(true);
+          sendAction({ type: "delete_expense", groupId: numericId(S.group.id) || S.group.id, expenseId: id }, {
+            onSuccess: function () {
+              setSavingExpense(false);
+              closePages();
+              if (!inTG && !canUseApiTransport()) toast("已刪除支出（預覽模式）");
+            },
+            onError: function (err, message) {
+              if (removed && !S.expenses.some(function (x) { return x === removed; })) {
+                S.expenses.splice(Math.min(idx, S.expenses.length), 0, removed);
+                applyExpenseEffect(removed, 1);
+              }
+              renderHeader(); renderList();
+              setSavingExpense(false);
+              showExpenseError(message + "（這筆支出還沒刪除）");
+            }
+          });
         });
       });
 
@@ -2944,8 +3283,13 @@
               S.settleByCurrency[cur] = deriveSettle(S.balancesByCurrency[cur] || []);
               syncLegacyBalances();
               renderList(); renderSettle();
-              sendAction({ type: "settle", groupId: S.group.id, from: st.from, to: st.to, amount: st.amount, currency: cur });
-              if (!inTG) toast("已標記為已付（預覽模式）");
+              sendAction({ type: "settle", groupId: S.group.id, from: st.from, to: st.to, amount: st.amount, currency: cur }, {
+                onError: function (err, message) {
+                  toast(message + "（還沒標記，正在重新同步）");
+                  fetchLatestState(false, { force: true });
+                }
+              });
+              if (!inTG && !canUseApiTransport()) toast("已標記為已付（預覽模式）");
             });
           });
         }
@@ -3133,9 +3477,13 @@
         openPage("pageGroups");
         requestAnimationFrame(function () { document.getElementById("newGroupName").focus(); });
       });
+      var creatingGroup = false;
       document.getElementById("createGroup").addEventListener("click", function () {
+        if (creatingGroup) return;
         var name = document.getElementById("newGroupName").value.trim();
         if (!name) { toast("請先輸入群組名稱"); document.getElementById("newGroupName").focus(); return; }
+        creatingGroup = true;
+        this.setAttribute("disabled", "");
         var created = { id: uid(), name: name, currency: newGroup.currency,
           purpose: newGroup.purpose, isCreator: true, memberCount: 1, isLocal: true,
           expenses: [], transfers: [], balances: [], settle: [],
@@ -3148,8 +3496,21 @@
         document.getElementById("newGroupName").value = "";
         closePages();
         showHome();
-        sendAction({ type: "create_group", name: name, currency: newGroup.currency, purpose: newGroup.purpose });
-        if (!inTG) toast("已建立群組「" + name + "」（預覽模式）");
+        sendAction({ type: "create_group", name: name, currency: newGroup.currency, purpose: newGroup.purpose }, {
+          onSuccess: function () {
+            creatingGroup = false;
+            document.getElementById("createGroup").removeAttribute("disabled");
+          },
+          onError: function (err, message) {
+            // 建立失敗就移除本機假群組，不留著讓後續記帳送出 local id 被拒
+            creatingGroup = false;
+            document.getElementById("createGroup").removeAttribute("disabled");
+            removeGroupLocally(created);
+            showHome();
+            toast(message + "（群組「" + name + "」還沒建立，請再試一次）");
+          }
+        });
+        if (!inTG && !canUseApiTransport()) toast("已建立群組「" + name + "」（預覽模式）");
       });
 
       /* ================= 邀請成員 ================= */
@@ -3197,16 +3558,32 @@
         }
         window.open(shareUrl, "_blank");
       });
-      document.getElementById("joinGroup").addEventListener("click", function () {
-        // 本機先把自己加進成員列表；API 快照 / fallback sendData 後都不遺失
-        if (S.me) {
-          ensureMemberLocal(S.me.name, S.group.id, S.me.id);
-          renderHeader();
-          renderMembers();
-          renderAddForm();
+      // 群組還沒拿到正式 id 時不可送 local-xxx（後端會落到別的群組或拒絕）：
+      // 先強制同步，拿到正式 id 再執行；仍不行就明確告知、不做樂觀假象
+      function withFormalGroupId(recovered, fn) {
+        var gid = numericId(S.group && S.group.id);
+        if (gid != null || !canUseApiTransport()) { fn(gid); return; }
+        if (!recovered) {
+          toast("群組同步中…");
+          fetchLatestState(false, { force: true }).then(function () {
+            withFormalGroupId(true, fn);
+          });
+          return;
         }
-        sendAction({ type: "join_group", groupId: S.group.id });
-        if (!inTG) toast("已加入帳本（預覽模式）");
+        toast("群組還在建立同步中，請稍候再試一次");
+      }
+      document.getElementById("joinGroup").addEventListener("click", function () {
+        withFormalGroupId(false, function (gid) {
+          // 本機先把自己加進成員列表；API 快照確認後不遺失
+          if (S.me) {
+            ensureMemberLocal(S.me.name, S.group.id, S.me.id);
+            renderHeader();
+            renderMembers();
+            renderAddForm();
+          }
+          sendAction({ type: "join_group", groupId: gid != null ? gid : S.group.id });
+          if (!inTG && !canUseApiTransport()) toast("已加入帳本（預覽模式）");
+        });
       });
       document.getElementById("newMemberName").addEventListener("keydown", function (e) {
         if (e.key === "Enter") document.getElementById("addMember").click();
@@ -3216,13 +3593,33 @@
         var name = input.value.trim();
         if (!name) { toast("請先輸入成員名字"); input.focus(); return; }
         if (S.members.some(function (m) { return m.name === name; })) { toast("「" + name + "」已經是成員了"); return; }
-        ensureMemberLocal(name, S.group.id);
-        input.value = "";
-        renderHeader();
-        renderMembers();
-        renderAddForm();
-        sendAction({ type: "add_member", groupId: S.group.id, name: name });
-        if (!inTG) toast("已加入成員「" + name + "」（預覽模式）");
+        withFormalGroupId(false, function (gid) {
+          if (S.members.some(function (m) { return m.name === name; })) {
+            toast("「" + name + "」已經是成員了");
+            return;
+          }
+          var member = ensureMemberLocal(name, S.group.id);
+          input.value = "";
+          renderHeader();
+          renderMembers();
+          renderAddForm();
+          sendAction({ type: "add_member", groupId: gid != null ? gid : S.group.id, name: name }, {
+            onError: function (err, message) {
+              // 加入失敗就移除本機假成員並還原輸入，避免之後記帳用到 local id
+              if (numericId(member.id) == null) {
+                S.members = S.members.filter(function (m) { return m !== member; });
+                pendingMembers = pendingMembers.filter(function (p) { return p.name !== name; });
+                syncMemberCount();
+                renderHeader();
+                renderMembers();
+                renderAddForm();
+              }
+              input.value = name;
+              toast(message + "（「" + name + "」還沒加入，請再試一次）");
+            }
+          });
+          if (!inTG && !canUseApiTransport()) toast("已加入成員「" + name + "」（預覽模式）");
+        });
       });
 
       /* ================= 初始化 ================= */
