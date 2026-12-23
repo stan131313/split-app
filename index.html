@@ -895,6 +895,13 @@
           });
           draft.shares = remappedShares;
         }
+        if (draft.lockedShares) {
+          var remappedLocked = {};
+          Object.keys(draft.lockedShares).forEach(function (k) {
+            remappedLocked[idMap[k] != null ? idMap[k] : k] = draft.lockedShares[k];
+          });
+          draft.lockedShares = remappedLocked;
+        }
         if (draft.splitIds) {
           var seen = {};
           draft.splitIds = draft.splitIds.map(function (id) {
@@ -1380,7 +1387,8 @@
       }
       // 頁面放穩定網址，後端 tunnel 網址由 URL 參數 api 傳入，api2 為備援；
       // 沒有 api 參數時走相對路徑（同源 /api/*）。
-      // 安全：api/api2 只接受自家 Oracle VM 的固定 https 網址，其他任意
+      // 安全：api/api2 只接受自家 tunnel 供應商的 https 網址
+      // （serveo / cloudflared quick tunnel / localhost.run），其他任意
       // 網址一律忽略，避免偽造連結把 session / initData 送到陌生主機。
       function parseApiParam(name) {
         try {
@@ -2202,7 +2210,8 @@
       var CATEGORIES = ["餐飲", "交通", "住宿", "購物", "娛樂", "其他"];
       var EXPENSE_CURRENCIES = ["TWD", "JPY", "KRW", "USD", "EUR", "THB"];
       var draft = { category: "餐飲", payerId: null, splitIds: [], editingId: null,
-        splitMode: "equal", currency: null, shares: {} };
+        splitMode: "equal", currency: null, shares: {}, lockedShares: {},
+        customSplitChanged: false };
 
       function resetDraft() {
         draft.category = "餐飲";
@@ -2210,6 +2219,8 @@
         draft.splitMode = "equal";
         draft.currency = S.group.currency || "TWD";
         draft.shares = {};
+        draft.lockedShares = {};
+        draft.customSplitChanged = false;
         draft.payerId = S.me ? S.me.id : (S.members[0] && S.members[0].id);
         draft.splitIds = S.members.map(function (m) { return m.id; });
         document.getElementById("amountInput").value = "";
@@ -2230,6 +2241,8 @@
         draft.currency = expenseCurrency(e);
         draft.splitMode = hasCustomShares(e) ? "custom" : "equal";
         draft.shares = {};
+        draft.lockedShares = {};
+        draft.customSplitChanged = false;
         if (draft.splitMode === "custom") {
           expenseShares(e).forEach(function (sh) { draft.shares[sh.member.id] = round2(sh.amount); });
           draft.splitIds = Object.keys(draft.shares).map(function (k) {
@@ -2290,11 +2303,55 @@
         if (ok) save.removeAttribute("disabled");
         return ok;
       }
+      /* 自訂金額自動分配：手動輸入過的人視為鎖定，不被自動改；
+         剩下金額（總額 − 鎖定者合計）即時平分給其他有打勾、
+         未鎖定的人，尾差（分）加到第一位未鎖定者，總和等於總額。
+         例：總額 1000、自己手動輸入 150，其餘兩位打勾者自動變 425/425。 */
+      function redistributeCustomShares() {
+        // 依畫面成員順序，尾差加到畫面上第一位未鎖定者
+        var checkedIds = S.members.filter(function (m) { return isChecked(m.id); })
+          .map(function (m) { return m.id; });
+        draft.splitIds.forEach(function (id) {
+          if (!checkedIds.some(function (x) { return String(x) === String(id); }) && findMember(id)) {
+            checkedIds.push(id);
+          }
+        });
+        var lockedIds = checkedIds.filter(function (id) { return draft.lockedShares[id]; });
+        var unlockedIds = checkedIds.filter(function (id) { return !draft.lockedShares[id]; });
+        if (!unlockedIds.length) return;
+        var totalCents = Math.round(round2(draftAmount()) * 100);
+        var lockedCents = lockedIds.reduce(function (acc, id) {
+          return acc + Math.round((parseFloat(draft.shares[id]) || 0) * 100);
+        }, 0);
+        var remainCents = totalCents - lockedCents;
+        if (remainCents <= 0) {
+          // 鎖定金額已達/超出總額：未鎖定者歸 0，摘要會顯示超出多少
+          unlockedIds.forEach(function (id) { draft.shares[id] = 0; });
+          return;
+        }
+        var baseCents = Math.floor(remainCents / unlockedIds.length);
+        var restCents = remainCents - baseCents * unlockedIds.length;
+        unlockedIds.forEach(function (id, i) {
+          draft.shares[id] = (baseCents + (i === 0 ? restCents : 0)) / 100;
+        });
+      }
+      // 把 draft.shares 同步回金額框（不重建 DOM、不動正在輸入的那格）
+      function syncCustomShareInputs(exceptId) {
+        document.querySelectorAll("#customSplitList [data-share]").forEach(function (input) {
+          var id = input.getAttribute("data-share");
+          if (exceptId != null && String(id) === String(exceptId)) return;
+          if (!isChecked(id)) { input.value = "0"; return; }
+          var v = draft.shares[id];
+          input.value = v == null || v === "" ? "" : v;
+        });
+      }
       function fillEqualShares() {
         var total = round2(draftAmount());
-        // 平均填入只填有打勾的人，沒勾的不參與、不填金額
+        // 平均填入只填有打勾的人，沒勾的不參與、不填金額；
+        // 同時清除所有手動鎖定，全部重新平分
         var ids = draft.splitIds.filter(function (id) { return !!findMember(id); });
         draft.shares = {};
+        draft.lockedShares = {};
         if (total > 0 && ids.length) {
           var base = Math.floor(total / ids.length * 100) / 100;
           var rest = round2(total - base * ids.length);
@@ -2311,6 +2368,9 @@
             return (parseFloat(draft.shares[id]) || 0) > 0;
           });
           if (!anyShare) fillEqualShares();
+          // 在均分模式改過勾選名單：回到自訂時依鎖定狀態重新平分未鎖定者
+          else if (draft.customSplitChanged) redistributeCustomShares();
+          draft.customSplitChanged = false;
         }
         // 切回均分同樣沿用勾選名單，不用金額反推
         draft.splitMode = mode;
@@ -2410,8 +2470,9 @@
             var realId = m ? m.id : id;
             var idx = draft.splitIds.findIndex(function (x) { return String(x) === String(realId); });
             var check = btn.querySelector(".check");
-            if (idx >= 0) { draft.splitIds.splice(idx, 1); check.classList.remove("on"); check.textContent = ""; btn.setAttribute("aria-pressed", "false"); }
+            if (idx >= 0) { draft.splitIds.splice(idx, 1); delete draft.lockedShares[realId]; check.classList.remove("on"); check.textContent = ""; btn.setAttribute("aria-pressed", "false"); }
             else { draft.splitIds.push(realId); check.classList.add("on"); check.textContent = "✓"; btn.setAttribute("aria-pressed", "true"); }
+            draft.customSplitChanged = true;
             updatePerPerson();
           });
         });
@@ -2440,24 +2501,28 @@
             var input = row ? row.querySelector("[data-share]") : null;
             var idx = draft.splitIds.findIndex(function (x) { return String(x) === String(realId); });
             if (idx >= 0) {
-              // 取消勾選：不參與分攤，金額歸 0、金額框禁用
+              // 取消勾選：不參與分攤，金額歸 0、金額框禁用、解除鎖定，
+              // 剩下金額重新平分給其他未鎖定的打勾者
               draft.splitIds.splice(idx, 1);
               draft.shares[realId] = 0;
+              delete draft.lockedShares[realId];
               btn.classList.remove("on"); btn.textContent = "";
               btn.setAttribute("aria-pressed", "false");
               if (row) row.classList.add("off");
               if (input) { input.value = "0"; input.disabled = true; }
+              redistributeCustomShares();
+              syncCustomShareInputs();
             } else {
+              // 重新勾選：以未鎖定身分加入，立刻參與剩下金額的平分
               draft.splitIds.push(realId);
+              delete draft.lockedShares[realId];
               btn.classList.add("on"); btn.textContent = "✓";
               btn.setAttribute("aria-pressed", "true");
               if (row) row.classList.remove("off");
-              if (input) {
-                input.disabled = false;
-                if (!(parseFloat(input.value) > 0)) input.value = "";
-                draft.shares[realId] = input.value;
-                input.focus();
-              }
+              if (input) input.disabled = false;
+              redistributeCustomShares();
+              syncCustomShareInputs();
+              if (input) { input.focus(); input.select(); }
             }
             updateAllocSummary();
           });
@@ -2465,7 +2530,12 @@
         customBox.querySelectorAll("[data-share]").forEach(function (input) {
           input.addEventListener("input", function () {
             if (input.disabled) return;
-            draft.shares[input.getAttribute("data-share")] = input.value;
+            // 手動輸入即鎖定此人；剩下金額即時平分給其他未鎖定的打勾者
+            var id = input.getAttribute("data-share");
+            draft.shares[id] = input.value;
+            draft.lockedShares[id] = true;
+            redistributeCustomShares();
+            syncCustomShareInputs(id);
             updateAllocSummary();
           });
         });
@@ -2482,7 +2552,15 @@
       var amountRaf = 0;
       document.getElementById("amountInput").addEventListener("input", function () {
         if (amountRaf) return;
-        amountRaf = requestAnimationFrame(function () { amountRaf = 0; updatePerPerson(); });
+        amountRaf = requestAnimationFrame(function () {
+          amountRaf = 0;
+          // 總額改變：自訂模式下鎖定者不動，未鎖定者重新平分剩下金額
+          if (draft.splitMode === "custom") {
+            redistributeCustomShares();
+            syncCustomShareInputs();
+          }
+          updatePerPerson();
+        });
       });
 
       document.getElementById("fab").addEventListener("click", function () {
