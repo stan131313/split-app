@@ -1352,6 +1352,37 @@
           currentPage && currentPage.id === "pageAdd");
         var keepGroups = S.groups;
         var prevState = S;
+        /* 自動同步防呆：同步快照若是另一個群組（例如後端回預設群組），
+           而使用者正停在某群組的明細/新增支出頁，不可把目前群組與成員
+           整包換掉——否則一點均分/自訂金額/平均填入重繪表單，就變成
+           另一個群組的成員。保留目前群組的明細，只更新 groups 清單
+           （與 session）；switch_group/create/leave/delete 等 action
+           回應不是 isSync，不受此限，正常切換照常生效。本機群組
+           （local-xxx）被同步快照的正式群組取代的既有流程由
+           mergePendingGroups 處理（明細保留、身分換正式群組）。 */
+        var inDetailOrAdd = (typeof detailActive !== "undefined" && detailActive) ||
+          (typeof currentPage !== "undefined" && currentPage &&
+           currentPage.id === "pageAdd");
+        var syncGroupMismatch = !!(opts && opts.isSync && inDetailOrAdd &&
+          prevState.group && prevState.group.id != null &&
+          snap.group && snap.group.id != null &&
+          String(prevState.group.id) !== String(snap.group.id));
+        if (syncGroupMismatch) {
+          snap = Object.assign({}, snap, {
+            group: prevState.group,
+            me: prevState.me,
+            members: prevState.members,
+            expenses: prevState.expenses,
+            transfers: prevState.transfers,
+            balances: prevState.balances,
+            settle: prevState.settle,
+            balancesByCurrency: prevState.balancesByCurrency,
+            settleByCurrency: prevState.settleByCurrency,
+            totalsByCurrency: prevState.totalsByCurrency,
+            personalByCurrency: prevState.personalByCurrency,
+            inviteLink: prevState.inviteLink
+          });
+        }
         S = normalizeState(snap);
         if (!S.groups.length && keepGroups) S.groups = keepGroups;
         mergePendingGroups(prevState);
@@ -1671,7 +1702,15 @@
         lastSyncAt = Date.now();
         setRefreshSpinning(true);
         var syncSeqAtSend = actionDoneSeq;
-        apiPost("/api/state", { initData: initData, session: sessionToken }).then(function (data) {
+        // 同步要帶目前群組 id，後端才回這個群組的快照；沒帶會回預設
+        // 群組，畫面就被換成另一個群組。只有正式數字 id 才帶，
+        // 本機群組（local-xxx）後端還不認識，不帶。
+        var stateBody = { initData: initData, session: sessionToken };
+        var currentGroupId = S.group && S.group.id;
+        if (currentGroupId != null && /^\d+$/.test(String(currentGroupId))) {
+          stateBody.groupId = Number(currentGroupId);
+        }
+        apiPost("/api/state", stateBody).then(function (data) {
           syncInFlight = false;
           if (actionDoneSeq !== syncSeqAtSend) {
             // 同步送出後有 action 完成：這份快照較舊，丟棄並立刻拉新的，
