@@ -268,6 +268,10 @@
       .check.square.on { border-color: var(--green); }
       button.check.square { padding: 0; min-width: 28px; min-height: 28px; }
       .custom-row.off .name { color: var(--muted); }
+      .pay-row.off .name { color: var(--muted); }
+      .pay-row.off .avatar { opacity: .45; }
+      .total-label { text-align: center; color: var(--muted); font-size: 13.5px; font-weight: 700; margin-top: 18px; }
+      .amount-total { font-size: 46px; font-weight: 800; line-height: 1.15; min-width: 80px; text-align: center; }
       .custom-row.off .avatar { opacity: .45; }
       .share-input[disabled] { background: var(--datebar); color: var(--muted); opacity: .65; }
       .primary {
@@ -564,23 +568,24 @@
         <div class="title" id="addTitle">新增支出</div>
       </div>
       <div class="page-body">
-        <div class="amount-row">
+        <div class="field-label">誰先付錢（勾選出錢的人，填出錢金額）</div>
+        <div id="paymentList"></div>
+
+        <div class="total-label">總金額（出錢自動加總）</div>
+        <div class="amount-row" aria-live="polite">
           <span class="sym" id="amountSym">₩</span>
-          <input id="amountInput" type="text" inputmode="decimal" placeholder="0" autocomplete="off" />
+          <span class="amount-total" id="amountTotal">0</span>
         </div>
         <div class="per-person" id="perPerson"></div>
-
-        <div class="field-label">幣別</div>
-        <div class="chips" id="expenseCurrencyChips"></div>
 
         <div class="field-label">說明</div>
         <input class="text-input" id="descInput" type="text" placeholder="例如：晚餐、計程車、住宿" autocomplete="off" />
 
+        <div class="field-label">幣別</div>
+        <div class="chips" id="expenseCurrencyChips"></div>
+
         <div class="field-label">分類</div>
         <div class="chips" id="categoryChips"></div>
-
-        <div class="field-label">誰先付</div>
-        <div class="chips" id="payerChips"></div>
 
         <div class="field-label">分帳方式</div>
         <div class="segmented" id="splitModeToggle" role="group" aria-label="分帳方式">
@@ -875,9 +880,12 @@
       }
       function expenseSignature(e) {
         var payer = expensePayer(e);
+        var pays = expensePayments(e).map(function (pay) {
+          return pay.name + ":" + pay.amount;
+        }).sort().join(",");
         return [e.desc || "", expenseOriginalAmount(e), dateKey(e.date),
           payer ? payer.name : memberName(e.payer), e.currency || "",
-          e.shares ? JSON.stringify(e.shares) : ""].join("|");
+          e.shares ? JSON.stringify(e.shares) : "", pays].join("|");
       }
       function rememberPendingExpense(local, groupId) {
         var sig = expenseSignature(local);
@@ -888,6 +896,23 @@
       function remapDraftIds(idMap) {
         if (typeof draft === "undefined" || !draft) return;
         if (draft.payerId != null && idMap[draft.payerId] != null) draft.payerId = idMap[draft.payerId];
+        if (draft.payments) {
+          var remappedPayments = {};
+          Object.keys(draft.payments).forEach(function (k) {
+            remappedPayments[idMap[k] != null ? idMap[k] : k] = draft.payments[k];
+          });
+          draft.payments = remappedPayments;
+        }
+        if (draft.paymentIds) {
+          var seenPay = {};
+          draft.paymentIds = draft.paymentIds.map(function (id) {
+            return idMap[id] != null ? idMap[id] : id;
+          }).filter(function (id) {
+            if (seenPay[String(id)]) return false;
+            seenPay[String(id)] = true;
+            return true;
+          });
+        }
         if (draft.shares) {
           var remappedShares = {};
           Object.keys(draft.shares).forEach(function (k) {
@@ -936,6 +961,14 @@
           if (e.splitWith) e.splitWith = e.splitWith.map(function (id) {
             return idMap[id] != null ? idMap[id] : id;
           });
+          if (Array.isArray(e.payments)) {
+            e.payments = e.payments.map(function (pay) {
+              if (pay && pay.memberId != null && idMap[pay.memberId] != null) {
+                return Object.assign({}, pay, { memberId: idMap[pay.memberId] });
+              }
+              return pay;
+            });
+          }
           if (e.shares && !Array.isArray(e.shares)) {
             var remapped = {};
             Object.keys(e.shares).forEach(function (k) {
@@ -1127,6 +1160,46 @@
         return null;
       }
       function expensePayer(e) { return findMember(e.payerId != null ? e.payerId : e.payer); }
+      // 多人出錢：快照 expense.payments = [{memberId,name,amount}]（原始幣別）。
+      // 沒有 payments 的舊支出，視為付款人一人出全額，舊流程不變。
+      function expensePayments(e) {
+        var out = [];
+        if (e && Array.isArray(e.payments)) {
+          e.payments.forEach(function (pay) {
+            if (!pay) return;
+            var amt = round2(Number(pay.amount) || 0);
+            if (amt <= 0) return;
+            var m = findMember(pay.memberId != null ? pay.memberId :
+              (pay.id != null ? pay.id : pay.name));
+            var name = m ? m.name : (pay.name || memberName(pay.memberId));
+            if (!name) return;
+            var existing = null;
+            out.forEach(function (x) {
+              if ((m && x.member && String(x.member.id) === String(m.id)) ||
+                  (!m && !x.member && x.name === name)) existing = x;
+            });
+            if (existing) existing.amount = round2(existing.amount + amt);
+            else out.push({ member: m, memberId: m ? m.id : pay.memberId, name: name, amount: amt });
+          });
+        }
+        if (out.length) return out;
+        var payer = e ? expensePayer(e) : null;
+        var total = expenseOriginalAmount(e);
+        if (total > 0 && (payer || (e && e.payer))) {
+          return [{ member: payer, memberId: payer ? payer.id : e.payerId,
+            name: payer ? payer.name : memberName(e.payer), amount: round2(total) }];
+        }
+        return out;
+      }
+      function hasMultiPayments(e) { return expensePayments(e).length > 1; }
+      // 出錢最多的人（相容舊 payerId 欄位）；同額取清單中第一位
+      function topPayerOf(payments) {
+        var top = null;
+        (payments || []).forEach(function (pay) {
+          if (!top || pay.amount > top.amount) top = pay;
+        });
+        return top;
+      }
       function expenseSplit(e) {
         var ids = e.splitWith || e.splitIds || null;
         if (ids && ids.length) {
@@ -1205,9 +1278,8 @@
         }
         S.expenses.forEach(function (e) {
           var cur = expenseCurrency(e);
-          var amt = expenseOriginalAmount(e);
-          var payer = expensePayer(e);
-          add(cur, payer ? payer.name : memberName(e.payer), amt);
+          // 多人出錢：每位出錢者各記自己出的金額（單人時即全額）
+          expensePayments(e).forEach(function (pay) { add(cur, pay.name, pay.amount); });
           expenseShares(e).forEach(function (sh) { add(cur, sh.member.name, -sh.amount); });
         });
         S.transfers.forEach(function (t) {
@@ -1269,7 +1341,8 @@
       function initBalances() {
         var hasBal = (S.balances || []).some(function (b) { return Math.abs(Number(b.amount) || 0) > 0.005; });
         var needsLocal = S.expenses.some(function (e) {
-          return hasCustomShares(e) || expenseCurrency(e) !== S.group.currency;
+          return hasCustomShares(e) || hasMultiPayments(e) ||
+            expenseCurrency(e) !== S.group.currency;
         }) || S.transfers.some(function (t) {
           return (t.currency || S.group.currency) !== S.group.currency;
         });
@@ -1305,9 +1378,7 @@
           if (!map[name]) { map[name] = { name: name, amount: 0 }; rows.push(map[name]); }
           map[name].amount = round2(map[name].amount + amt);
         }
-        var amt = expenseOriginalAmount(e) * sign;
-        var payer = expensePayer(e);
-        add(payer ? payer.name : memberName(e.payer), amt);
+        expensePayments(e).forEach(function (pay) { add(pay.name, pay.amount * sign); });
         expenseShares(e).forEach(function (sh) { add(sh.member.name, -sh.amount * sign); });
         if (!S.settleByCurrency) S.settleByCurrency = {};
         S.settleByCurrency[cur] = deriveSettle(rows);
@@ -1416,21 +1487,21 @@
         }
         return true;
       }
-      // 頁面放穩定網址，後端 tunnel 網址由 URL 參數 api 傳入，api2 為備援；
-      // 沒有 api 參數時走相對路徑（同源 /api/*）。
-      // 安全：api/api2 只接受自家 tunnel 供應商的 https 網址
-      // （serveo / cloudflared quick tunnel / localhost.run），其他任意
-      // 網址一律忽略，避免偽造連結把 session / initData 送到陌生主機。
+      // 頁面放穩定網址，後端網址由 URL 參數 api 傳入，api2 為備援；
+      // 沒有 api 參數（或參數不合規）時走相對路徑（同源 /api/*，
+      // 備援環境由 tunnel 同源提供頁面時靠這條通）。
+      // 安全：api/api2 只接受釘死的自家後端 exact origin
+      // （Oracle 固定網域），共用 tunnel 後綴任何人都能申請子網域，
+      // 不可當身分驗證；其他任意網址一律忽略，避免偽造連結把
+      // session / 記帳資料送到攻擊者主機再重放。
+      var PINNED_API_ORIGIN = "https://131-186-37-231.sslip.io";
       function parseApiParam(name) {
         try {
           var raw = new URLSearchParams(location.search).get(name) || "";
           if (!raw) return "";
           var u = new URL(raw);
-          var host = u.hostname.toLowerCase();
-          var tunnelHost = host === "131-186-37-231.sslip.io";
-          if (u.protocol === "https:" && tunnelHost &&
+          if (u.origin === PINNED_API_ORIGIN &&
               !u.username && !u.password &&
-              (!u.port || u.port === "443") &&
               (u.pathname === "/" || u.pathname === "")) {
             return u.origin;
           }
@@ -1442,7 +1513,7 @@
       if (apiBase2 === apiBase) apiBase2 = "";
       function hasApiBase() { return !!(apiBase || apiBase2); }
       function apiPost(path, body) {
-        // 跨網域 tunnel（api 參數指定）只送 bot 發的 session，不送
+        // 跨網域後端（api 參數指定）只送 bot 發的 session，不送
         // Telegram initData：偽造連結不知道使用者的 session，
         // 就拿不到任何可重放的登入憑證。同源相對路徑才送 initData。
         if (hasApiBase()) {
@@ -1816,6 +1887,7 @@
         function matchExpense(e) {
           if (!q) return true;
           return [e.desc, memberName(e.payer), catLabel(e.category), expenseCurrency(e),
+            expensePayments(e).map(function (pay) { return pay.name; }).join(" "),
             expenseShares(e).map(function (sh) { return sh.member.name; }).join(" ")
           ].join(" ").toLowerCase().indexOf(q) >= 0;
         }
@@ -1860,11 +1932,17 @@
                 expenseShares(e).map(function (sh) {
                   return esc(sh.member.name) + " " + esc(money(round2(sh.amount), cur));
                 }).join("・");
+              var pays = expensePayments(e);
+              var payText = pays.length > 1
+                ? pays.map(function (pay) {
+                    return esc(pay.name) + " 出 " + esc(money(pay.amount, cur));
+                  }).join("、") + "・共 " + esc(money(expenseOriginalAmount(e), cur)) + " " + esc(cur)
+                : esc(payer ? payer.name : memberName(e.payer)) + " 先付 " +
+                  esc(money(expenseOriginalAmount(e), cur)) + " " + esc(cur);
               html += '<div class="expense" role="button" tabindex="0" data-expense="' + S.expenses.indexOf(e) + '" aria-label="編輯支出">' +
                 '<div class="cat">' + catIcon(e.category) + "</div>" +
                 '<div class="main"><div class="desc">' + esc(e.desc || catLabel(e.category)) + "</div>" +
-                '<div class="sub">' + esc(payer ? payer.name : memberName(e.payer)) + " 先付 " +
-                esc(money(expenseOriginalAmount(e), cur)) + " " + esc(cur) +
+                '<div class="sub">' + payText +
                 (hasCustomShares(e) ? "・自訂分攤" : "") + "</div>" +
                 (detail ? '<div class="split-detail">' + detail + "</div>" : "") +
                 "</div>" +
@@ -2223,8 +2301,11 @@
         S.expenses.slice().sort(function (a, b) { return dateKey(a.date) < dateKey(b.date) ? -1 : 1; })
           .forEach(function (e) {
             var payer = expensePayer(e);
+            var pays = expensePayments(e);
             rows.push([dateKey(e.date), e.desc || "", catLabel(e.category),
-              payer ? payer.name : memberName(e.payer),
+              pays.length > 1
+                ? pays.map(function (pay) { return pay.name + " 出 " + pay.amount; }).join("；")
+                : (payer ? payer.name : memberName(e.payer)),
               expenseOriginalAmount(e), expenseCurrency(e), myShareOf(e),
               expenseShares(e).map(function (sh) {
                 return sh.member.name + " " + round2(sh.amount);
@@ -2250,7 +2331,7 @@
       var EXPENSE_CURRENCIES = ["TWD", "JPY", "KRW", "USD", "EUR", "THB"];
       var draft = { category: "餐飲", payerId: null, splitIds: [], editingId: null,
         splitMode: "equal", currency: null, shares: {}, lockedShares: {},
-        customSplitChanged: false };
+        customSplitChanged: false, payments: {}, paymentIds: [] };
 
       function resetDraft() {
         draft.category = "餐飲";
@@ -2261,8 +2342,11 @@
         draft.lockedShares = {};
         draft.customSplitChanged = false;
         draft.payerId = S.me ? S.me.id : (S.members[0] && S.members[0].id);
+        // 預設先勾自己出錢（單人舊流程：直接打金額就好），
+        // 其他人要一起出錢再勾選填金額
+        draft.payments = {};
+        draft.paymentIds = draft.payerId != null ? [draft.payerId] : [];
         draft.splitIds = S.members.map(function (m) { return m.id; });
-        document.getElementById("amountInput").value = "";
         document.getElementById("descInput").value = "";
         document.getElementById("amountSym").textContent = sym(draft.currency);
         document.getElementById("addTitle").textContent = "新增支出";
@@ -2276,6 +2360,19 @@
         if (CATEGORIES.indexOf(draft.category) < 0) draft.category = "其他";
         var payer = expensePayer(e);
         draft.payerId = payer ? payer.id : (S.me ? S.me.id : (S.members[0] && S.members[0].id));
+        // 用 payments 預填出錢區塊；舊支出沒有 payments 時
+        // expensePayments 會給「付款人一人出全額」，一樣正確預填
+        draft.payments = {};
+        draft.paymentIds = [];
+        expensePayments(e).forEach(function (pay) {
+          if (!pay.member) return;
+          draft.paymentIds.push(pay.member.id);
+          draft.payments[pay.member.id] = pay.amount;
+        });
+        if (!draft.paymentIds.length && draft.payerId != null) {
+          draft.paymentIds = [draft.payerId];
+          draft.payments[draft.payerId] = expenseOriginalAmount(e) || "";
+        }
         draft.splitIds = expenseSplit(e).map(function (m) { return m.id; });
         draft.currency = expenseCurrency(e);
         draft.splitMode = hasCustomShares(e) ? "custom" : "equal";
@@ -2288,7 +2385,6 @@
             var m = findMember(k); return m ? m.id : k;
           });
         }
-        document.getElementById("amountInput").value = expenseOriginalAmount(e);
         document.getElementById("descInput").value = e.desc || "";
         document.getElementById("amountSym").textContent = sym(draft.currency);
         document.getElementById("addTitle").textContent = "編輯支出";
@@ -2303,8 +2399,38 @@
         if (prev) prev.classList.remove("on");
         btn.classList.add("on");
       }
+      // 有勾選且金額 > 0 的出錢明細（依成員順序）；沒勾或 0 = 沒出錢
+      function draftPayments() {
+        var out = [];
+        S.members.forEach(function (m) {
+          if (!isPayerChecked(m.id)) return;
+          var amt = round2(parseFloat(draft.payments[m.id]) || 0);
+          if (amt > 0) out.push({ memberId: m.id, name: m.name, amount: amt });
+        });
+        return out;
+      }
+      function isPayerChecked(id) {
+        return (draft.paymentIds || []).some(function (x) { return String(x) === String(id); });
+      }
+      // 總金額自動 = 出錢總和，不再另外打總額
       function draftAmount() {
-        return parseFloat(document.getElementById("amountInput").value) || 0;
+        return round2(draftPayments().reduce(function (acc, pay) { return acc + pay.amount; }, 0));
+      }
+      function syncTotalDisplay() {
+        var total = draftAmount();
+        document.getElementById("amountTotal").textContent = fmt(total);
+        document.getElementById("amountSym").textContent =
+          sym(draft.currency || S.group.currency || "TWD");
+        var top = topPayerOf(draftPayments());
+        if (top) draft.payerId = top.memberId;
+      }
+      // 出錢金額變動：總額跟著變，自訂分攤的未鎖定者重新平分剩下金額
+      function onPaymentsChanged() {
+        if (draft.splitMode === "custom") {
+          redistributeCustomShares();
+          syncCustomShareInputs();
+        }
+        updatePerPerson();
       }
       function isChecked(id) {
         return draft.splitIds.some(function (x) { return String(x) === String(id); });
@@ -2327,7 +2453,7 @@
         if (!draft.splitIds.length) {
           box.textContent = "先勾選要參與分攤的人，再填每人分攤多少。";
         } else if (!total) {
-          box.textContent = "先輸入總額，再填每人分攤多少。已分配 " + money(allocated, cur);
+          box.textContent = "先在上方填誰出錢多少（總額自動加總），再填每人分攤多少。已分配 " + money(allocated, cur);
         } else if (ok) {
           box.textContent = "✓ 已全部分配：" + money(allocated, cur) + " / 總額 " + money(total, cur);
         } else if (diff > 0) {
@@ -2417,6 +2543,7 @@
       }
       // 只更新金額文字，不重建表單 DOM（打字/勾選時不卡）
       function updatePerPerson() {
+        syncTotalDisplay();
         var amount = draftAmount();
         var cur = draft.currency || S.group.currency;
         if (draft.splitMode === "custom") {
@@ -2450,7 +2577,7 @@
           btn.addEventListener("click", function () {
             draft.currency = btn.getAttribute("data-exp-cur");
             document.getElementById("amountSym").textContent = sym(draft.currency);
-            document.querySelectorAll("#customSplitList .sym-sm").forEach(function (el) {
+            document.querySelectorAll("#pageAdd .sym-sm").forEach(function (el) {
               el.textContent = sym(draft.currency);
             });
             markChipOn(curBox, btn);
@@ -2470,17 +2597,58 @@
           });
         });
 
-        var payerBox = document.getElementById("payerChips");
-        payerBox.innerHTML = S.members.map(function (m) {
-          return '<button type="button" class="chip' + (String(draft.payerId) === String(m.id) ? " on" : "") +
-            '" data-payer="' + esc(m.id) + '">' + esc(m.name) + (S.me && String(m.id) === String(S.me.id) ? "（我）" : "") + "</button>";
-        }).join("");
-        payerBox.querySelectorAll("[data-payer]").forEach(function (btn) {
+        var paymentBox = document.getElementById("paymentList");
+        paymentBox.innerHTML = S.members.length ? S.members.map(function (m) {
+          var on = isPayerChecked(m.id);
+          var v = draft.payments[m.id];
+          return '<div class="member-row pay-row' + (on ? "" : " off") + '" data-pay-row="' + esc(m.id) + '">' +
+            '<button type="button" class="check square' + (on ? " on" : "") + '" data-pay-check="' + esc(m.id) +
+            '" aria-pressed="' + (on ? "true" : "false") + '" aria-label="勾選 ' + esc(m.name) + ' 出錢">' +
+            (on ? "✓" : "") + "</button>" +
+            avatarHtml(m.name, true) +
+            '<span class="name">' + esc(m.name) + (S.me && String(m.id) === String(S.me.id) ? "（我）" : "") + "</span>" +
+            '<span class="share-input-wrap"><span class="sym-sm">' + esc(sym(draft.currency)) + "</span>" +
+            '<input class="share-input" type="text" inputmode="decimal" placeholder="0" autocomplete="off" ' +
+            'aria-label="' + esc(m.name) + '出錢金額" data-payment="' + esc(m.id) + '" value="' +
+            (on ? (v == null || v === "" ? "" : esc(v)) : "0") + '"' + (on ? "" : " disabled") + '></span></div>';
+        }).join("") : '<p class="hint">還沒有成員，先到「邀請成員」加入成員再記帳。</p>';
+        paymentBox.querySelectorAll("[data-pay-check]").forEach(function (btn) {
           btn.addEventListener("click", function () {
-            var id = btn.getAttribute("data-payer");
+            var id = btn.getAttribute("data-pay-check");
             var m = S.members.filter(function (x) { return String(x.id) === id; })[0];
-            draft.payerId = m ? m.id : id;
-            markChipOn(payerBox, btn);
+            var realId = m ? m.id : id;
+            var row = btn.closest("[data-pay-row]");
+            var input = row ? row.querySelector("[data-payment]") : null;
+            var idx = draft.paymentIds.findIndex(function (x) { return String(x) === String(realId); });
+            if (idx >= 0) {
+              // 取消勾選 = 沒出錢：金額歸 0、金額框禁用，總額自動扣掉
+              draft.paymentIds.splice(idx, 1);
+              draft.payments[realId] = 0;
+              btn.classList.remove("on"); btn.textContent = "";
+              btn.setAttribute("aria-pressed", "false");
+              if (row) row.classList.add("off");
+              if (input) { input.value = "0"; input.disabled = true; }
+            } else {
+              draft.paymentIds.push(realId);
+              if (!(parseFloat(draft.payments[realId]) > 0)) draft.payments[realId] = "";
+              btn.classList.add("on"); btn.textContent = "✓";
+              btn.setAttribute("aria-pressed", "true");
+              if (row) row.classList.remove("off");
+              if (input) {
+                input.disabled = false;
+                input.value = draft.payments[realId] === "" ? "" : draft.payments[realId];
+                input.focus(); input.select();
+              }
+            }
+            onPaymentsChanged();
+          });
+        });
+        paymentBox.querySelectorAll("[data-payment]").forEach(function (input) {
+          input.addEventListener("input", function () {
+            if (input.disabled) return;
+            var id = input.getAttribute("data-payment");
+            draft.payments[id] = input.value;
+            onPaymentsChanged();
           });
         });
 
@@ -2588,30 +2756,26 @@
         fillEqualShares();
         renderAddForm();
       });
-      var amountRaf = 0;
-      document.getElementById("amountInput").addEventListener("input", function () {
-        if (amountRaf) return;
-        amountRaf = requestAnimationFrame(function () {
-          amountRaf = 0;
-          // 總額改變：自訂模式下鎖定者不動，未鎖定者重新平分剩下金額
-          if (draft.splitMode === "custom") {
-            redistributeCustomShares();
-            syncCustomShareInputs();
-          }
-          updatePerPerson();
-        });
-      });
-
+      function focusFirstPaymentInput() {
+        var input = document.querySelector("#paymentList [data-payment]:not([disabled])") ||
+          document.querySelector("#paymentList [data-payment]");
+        if (input && !input.disabled) { input.focus(); input.select(); }
+      }
       document.getElementById("fab").addEventListener("click", function () {
         resetDraft();
         openPage("pageAdd");
-        requestAnimationFrame(function () { document.getElementById("amountInput").focus(); });
+        requestAnimationFrame(focusFirstPaymentInput);
       });
 
       document.getElementById("saveExpense").addEventListener("click", function () {
-        var amount = parseFloat(document.getElementById("amountInput").value);
-        if (!amount || amount <= 0) { toast("請先輸入金額"); document.getElementById("amountInput").focus(); return; }
-        amount = round2(amount);
+        // 總金額 = 出錢總和；payments 只帶有勾選且金額 > 0 的人
+        var payments = draftPayments();
+        var amount = draftAmount();
+        if (!payments.length || amount <= 0) {
+          toast("先勾選誰先付錢，並填出錢金額");
+          focusFirstPaymentInput();
+          return;
+        }
         var cur = draft.currency || S.group.currency || "TWD";
         var shares = null, splitIds = draft.splitIds.slice();
         if (draft.splitMode === "custom") {
@@ -2634,7 +2798,12 @@
           }
         } else if (!splitIds.length) { toast("至少勾選一位分帳對象"); return; }
         var desc = document.getElementById("descInput").value.trim() || draft.category;
-        var payer = S.members.filter(function (m) { return String(m.id) === String(draft.payerId); })[0];
+        // payerId 相容舊欄位：帶出錢最多的人
+        var topPay = topPayerOf(payments);
+        var payer = topPay
+          ? S.members.filter(function (m) { return String(m.id) === String(topPay.memberId); })[0]
+          : null;
+        if (payer) draft.payerId = payer.id;
         var meIn = S.me && splitIds.some(function (id) { return String(id) === String(S.me.id); });
         var myShare = shares
           ? (S.me && shares[S.me.id] != null ? shares[S.me.id] : 0)
@@ -2643,12 +2812,18 @@
           desc: desc, amount: amount, currency: cur,
           category: draft.category, payer: payer ? payer.id : draft.payerId,
           payerId: payer ? payer.id : draft.payerId, splitWith: splitIds.slice(),
-          splitMode: draft.splitMode, shares: shares
+          splitMode: draft.splitMode, shares: shares,
+          payments: payments.map(function (pay) {
+            return { memberId: pay.memberId, amount: pay.amount };
+          })
         };
         var local = {
           desc: desc, payer: payer ? payer.name : "", payerId: fields.payerId,
           amount: amount, originalAmount: amount, currency: cur, category: draft.category,
-          splitWith: splitIds.slice(), myShare: myShare
+          splitWith: splitIds.slice(), myShare: myShare,
+          payments: payments.map(function (pay) {
+            return { memberId: pay.memberId, name: pay.name, amount: pay.amount };
+          })
         };
         if (shares) local.shares = shares;
         if (draft.editingId != null) {
@@ -2817,9 +2992,9 @@
           b.myShare += myShareOf(e);
           var c = catLabel(e.category);
           b.cats[c] = (b.cats[c] || 0) + amt;
-          var payer = expensePayer(e);
-          var payerName = payer ? payer.name : memberName(e.payer);
-          if (payerName) b.paidBy[payerName] = (b.paidBy[payerName] || 0) + amt;
+          expensePayments(e).forEach(function (pay) {
+            b.paidBy[pay.name] = (b.paidBy[pay.name] || 0) + pay.amount;
+          });
           expenseShares(e).forEach(function (sh) {
             b.shareBy[sh.member.name] = (b.shareBy[sh.member.name] || 0) + sh.amount;
           });
