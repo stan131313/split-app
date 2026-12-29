@@ -715,6 +715,7 @@
       <div class="sheet" role="dialog" aria-modal="true">
         <div class="grab"></div>
         <div class="sheet-title" id="sheetTitle">群組</div>
+        <button type="button" id="sheetPin">📌 置頂帳本</button>
         <button type="button" id="sheetLeave">退出群組</button>
         <button type="button" class="danger" id="sheetDelete" style="display:none">刪除群組</button>
         <button type="button" class="cancel" id="sheetCancel">取消</button>
@@ -2186,7 +2187,12 @@
             !list.some(function (g) { return String(g.id) === String(S.group.id); })) {
           list.unshift(S.group);
         }
-        return list;
+        // 置頂排前面（後端已排序，這裡保底本機樂觀更新的順序）
+        return list.map(function (g, i) { return [g, i]; })
+          .sort(function (a, b) {
+            return (b[0].pinned ? 1 : 0) - (a[0].pinned ? 1 : 0) || a[1] - b[1];
+          })
+          .map(function (p) { return p[0]; });
       }
       function showHome() {
         detailActive = false;
@@ -2246,7 +2252,10 @@
             isCreator(g) ? "我建立" : ""].filter(Boolean).join("・");
           return '<div class="group-card" role="button" tabindex="0" data-card="' + i + '" aria-label="' + esc(g.name) + '">' +
             '<div class="card-cover" style="background:' + CARD_GRADIENTS[i % CARD_GRADIENTS.length] + '">' + chiikawaSvg() + "</div>" +
-            (current ? '<span class="card-badge">目前帳本</span>' : "") +
+            (g.pinned || current
+              ? '<span class="card-badge">' + (g.pinned ? "📌 " : "") +
+                (current ? "目前帳本" : "置頂") + "</span>"
+              : "") +
             '<button type="button" class="card-menu" data-menu="' + i + '" aria-label="群組選項">⋯</button>' +
             '<div class="card-bar"><div class="card-name">' + esc(g.name) + '</div>' +
             '<div class="card-sub">' + esc(sub) + "</div></div></div>";
@@ -2293,6 +2302,8 @@
       function openGroupSheet(g) {
         sheetGroup = g;
         document.getElementById("sheetTitle").textContent = g.name || "群組";
+        document.getElementById("sheetPin").textContent =
+          g.pinned ? "📌 取消置頂" : "📌 置頂帳本";
         var creator = isCreator(g);
         document.getElementById("sheetLeave").style.display = creator ? "none" : "";
         document.getElementById("sheetDelete").style.display = creator ? "" : "none";
@@ -2335,6 +2346,31 @@
         }
         renderHome();
       }
+      document.getElementById("sheetPin").addEventListener("click", function () {
+        var g = sheetGroup; closeSheet();
+        if (!g) return;
+        var pinned = !g.pinned;
+        // 樂觀更新：立刻改標記與排序，失敗再重新同步還原
+        (S.groups || []).forEach(function (x) {
+          if (String(x.id) === String(g.id)) x.pinned = pinned;
+        });
+        if (S.group && String(S.group.id) === String(g.id)) S.group.pinned = pinned;
+        g.pinned = pinned;
+        if (pinned) {
+          S.groups = [g].concat((S.groups || []).filter(function (x) {
+            return String(x.id) !== String(g.id);
+          }));
+        }
+        renderHome();
+        toast(pinned ? "📌 已置頂「" + g.name + "」" : "已取消置頂「" + g.name + "」");
+        sendAction({ type: "pin_group", groupId: g.id, pinned: pinned,
+                     currentGroupId: S.group ? S.group.id : null }, {
+          onError: function (err, message) {
+            toast(message + "（置頂還沒生效，正在重新同步）");
+            fetchLatestState(false, { force: true });
+          }
+        });
+      });
       document.getElementById("sheetLeave").addEventListener("click", function () {
         var g = sheetGroup; closeSheet();
         if (!g) return;
