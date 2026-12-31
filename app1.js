@@ -805,9 +805,14 @@
         }
         return true;
       }
-      // 頁面放穩定網址，後端網址由 URL 參數 api 傳入，api2 為備援；
-      // 沒有 api 參數（或參數不合規）時走相對路徑（同源 /api/*，
-      // 備援環境由 tunnel 同源提供頁面時靠這條通）。
+      // 頁面放穩定網址，後端網址由 URL 參數 api 傳入，api2 為備援。
+      // 沒有 api 參數但在 Telegram 內（initData 存在）時——例如
+      // BotFather Main Mini App（聊天列表外面的 Open）只開裸網址、
+      // 不帶 api/s/d 參數——預設連釘死的自家後端，靠 initData
+      // 驗證身分拿快照，否則會落入本機空狀態看不到帳本。
+      // 不在 Telegram 內又沒 api 參數時走相對路徑（同源 /api/*，
+      // 備援環境由 tunnel 同源提供頁面時靠這條通；純瀏覽器預覽
+      // 沒有憑證，canSync 會擋下不會真的打 API）。
       // 安全：api/api2 只接受釘死的自家後端 exact origin
       // （Oracle 固定網域），共用 tunnel 後綴任何人都能申請子網域，
       // 不可當身分驗證；其他任意網址一律忽略，避免偽造連結把
@@ -826,22 +831,25 @@
         } catch (e) {}
         return "";
       }
-      var apiBase = parseApiParam("api");
+      var apiBase = parseApiParam("api") || (initData ? PINNED_API_ORIGIN : "");
       var apiBase2 = parseApiParam("api2");
       if (apiBase2 === apiBase) apiBase2 = "";
       function hasApiBase() { return !!(apiBase || apiBase2); }
       function apiPost(path, body) {
-        // 跨網域後端（api 參數指定）只送 bot 發的 session，不送
-        // Telegram initData：偽造連結不知道使用者的 session，
-        // 就拿不到任何可重放的登入憑證。同源相對路徑才送 initData。
-        if (hasApiBase()) {
-          body = Object.assign({}, body, { initData: "" });
-        }
         var bases = [];
         if (apiBase) bases.push(apiBase);
         if (apiBase2) bases.push(apiBase2);
         if (!bases.length) bases.push("");
-        var payload = JSON.stringify(body);
+        // initData 是可重放的登入憑證（後端 HMAC 驗證、效期內有效），
+        // 只准送往釘死的自家後端 origin 或同源相對路徑；其他任何
+        // 目標一律清空。api/api2 參數本來就只接受釘死 origin
+        // （parseApiParam），這裡再逐目標檢查一次是縱深防禦：
+        // 日後若新增其他 base 來源，預設也不會把 initData 送出去。
+        // session 只送往同樣受信任的目標，理由相同。
+        function payloadFor(base) {
+          if (base === "" || base === PINNED_API_ORIGIN) return JSON.stringify(body);
+          return JSON.stringify(Object.assign({}, body, { initData: "", session: null }));
+        }
         // Hedged request：先送主 api，1.2 秒沒回應就同時送備援 api2
         // 競速，先成功者勝出並 abort 另一條，不必等主 tunnel 20 秒
         // 逾時才切備援。action 帶唯一 actionId、後端冪等去重，
@@ -914,7 +922,7 @@
             fetch(bases[idx] + path, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: payload,
+              body: payloadFor(bases[idx]),
               signal: ctrl ? ctrl.signal : undefined
             }).then(function (res) {
               // 後端錯誤（400 驗證失敗等）body 帶 {ok:false,error:"⚠️ …"}，
@@ -1036,7 +1044,9 @@
           "-" + Math.floor(Math.random() * 1e9).toString(36);
       }
       function canUseApiTransport() {
-        return !!(hasApiBase() ? sessionToken : (initData || sessionToken));
+        // 目標只可能是釘死後端或同源（見 apiPost），session 與
+        // initData 任一即可驗證；Main Mini App 無 session 時靠 initData。
+        return !!(initData || sessionToken);
       }
       function actionErrorMessage(err) {
         var msg = err && err.message ? String(err.message).replace(/^⚠️\s*/, "") : "";
@@ -1057,7 +1067,6 @@
         // 後端冪等去重不重複執行；呼叫端可傳入既有 actionId 重試同一筆
         if (!action.actionId) action = Object.assign({}, action, { actionId: genActionId() });
         // 有 initData 或 session 就走後端 API 同步（外面 Open 按鈕開也能同步）。
-        // 跨網域 tunnel 必須有 bot 發的 session 才呼叫 API（見 apiPost 說明）。
         if (canUseApiTransport()) {
           return apiPost("/api/action", { initData: initData, session: sessionToken, action: action }).then(function (data) {
             actionDoneSeq++;
@@ -1101,7 +1110,7 @@
          別人加入、記帳後，本機畫面靠這裡拉最新快照更新，
          不必回 bot 重新 /start。編輯中的表單不被覆蓋（見 applySnapshot）。 */
       function canSync() {
-        return hasApiBase() ? !!sessionToken : !!(initData || sessionToken);
+        return !!(initData || sessionToken);
       }
       function setSyncBanner(show) {
         document.getElementById("syncBanner").classList.toggle("show", !!show);
