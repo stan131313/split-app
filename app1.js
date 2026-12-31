@@ -1,5 +1,35 @@
       "use strict";
 
+      /* ================= 自我更新檢查 ================= */
+      // WebView 可能快取舊版 index/app1（Pages max-age=600）：載入時抓最新
+      // index.html 比對版本標記，不同就帶 ?v=<新版本> 重載一次強制更新。
+      // 保留原 query（menu button 的 api/s/d 不可遺失），sessionStorage
+      // 記錄已為哪個版本重載過防無限迴圈；抓取失敗照常運作不擋使用。
+      var APP_VERSION = "20261231c";
+      (function checkAppUpdate() {
+        try {
+          if (typeof fetch !== "function" || !location.replace) return;
+          fetch("index.html", { cache: "no-store" })
+            .then(function (r) { return r && r.ok ? r.text() : ""; })
+            .then(function (html) {
+              var m = /name="app-version"\s+content="([^"]+)"/.exec(html || "") ||
+                      /content="([^"]+)"\s+name="app-version"/.exec(html || "");
+              var latest = m && m[1];
+              if (!latest || latest === APP_VERSION) return;
+              try {
+                if (sessionStorage.getItem("appReloadedFor") === latest) return;
+                sessionStorage.setItem("appReloadedFor", latest);
+              } catch (e) { /* sessionStorage 不可用仍重載一次靠 v 參數防迴圈 */ }
+              var u = new URL(location.href);
+              if (u.searchParams.get("v") === latest) return;
+              u.searchParams.set("v", latest);
+              location.replace(u.toString());
+            })
+            .catch(function () { /* 抓不到最新版就用現有版本照常運作 */ });
+        } catch (e) { /* 自我更新檢查失敗不影響使用 */ }
+      })();
+
+
       /* ================= 資料 ================= */
       function loadSnapshot() {
         try {
